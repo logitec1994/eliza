@@ -8,9 +8,63 @@ from typing import Any
 import uuid
 
 from lisa.security.permissions import PermissionManager
+from lisa.tasks.manager import TaskManager
 from lisa.tools.base import Tool, tool_err, tool_ok
 
 logger = logging.getLogger("lisa.tools.router")
+
+def _matches_json_type(value: Any, expected_type: str) -> bool:
+    if expected_type == "string":
+        return isinstance(value, str)
+    if expected_type == "integer":
+        return isinstance(value, int) and not isinstance(value, bool)
+    if expected_type == "number":
+        return isinstance(value, (int, float)) and not isinstance(value, bool)
+    if expected_type == "boolean":
+        return isinstance(value, bool)
+    if expected_type == "object":
+        return isinstance(value, dict)
+    if expected_type == "array":
+        return isinstance(value, list)
+    if expected_type == "null":
+        return value is None
+    return True
+
+
+def validate_arguments(tool: Tool, arguments: dict[str, Any]) -> str | None:
+    schema = tool.parameters_schema or {}
+    required = set(tool.required_args)
+    if isinstance(schema.get("required"), list):
+        required.update(str(x) for x in schema["required"])
+
+    for req_key in sorted(required):
+        if req_key not in arguments or arguments[req_key] is None:
+            return f"Missing required argument: {req_key}"
+
+    props = schema.get("properties")
+    if isinstance(props, dict):
+        if schema.get("additionalProperties") is False:
+            extra_keys = sorted(set(arguments.keys()) - set(props.keys()))
+            if extra_keys:
+                return f"Unexpected arguments: {', '.join(extra_keys)}"
+
+        for key, val in arguments.items():
+            prop_schema = props.get(key)
+            if not isinstance(prop_schema, dict):
+                continue
+            expected_type = prop_schema.get("type")
+            if isinstance(expected_type, str) and not _matches_json_type(val, expected_type):
+                return f"Argument '{key}' must have type '{expected_type}'"
+            if "enum" in prop_schema and isinstance(prop_schema["enum"], list):
+                if val not in prop_schema["enum"]:
+                    return f"Argument '{key}' must be one of {prop_schema['enum']}"
+            if isinstance(val, (int, float)) and not isinstance(val, bool):
+                if "minimum" in prop_schema and val < prop_schema["minimum"]:
+                    return f"Argument '{key}' must be >= {prop_schema['minimum']}"
+                if "maximum" in prop_schema and val > prop_schema["maximum"]:
+                    return f"Argument '{key}' must be <= {prop_schema['maximum']}"
+
+    return None
 
 
 class ToolRegistry:
@@ -23,15 +77,20 @@ class ToolRegistry:
     def get(self, name: str) -> Tool | None:
         return self._tools.get(name)
 
+    def openai_schemas(self) -> list[dict[str, Any]]:
+        return [tool.to_openai_schema() for tool in self._tools.values()]
+
 
 class ToolRouter:
     def __init__(
         self,
         registry: ToolRegistry,
         permissions: PermissionManager | None = None,
+        task_manager: TaskManager | None = None,
     ) -> None:
         self._registry = registry
         self._permissions = permissions or PermissionManager()
+        self._task_manager = task_manager
 
     async def call(
         self,
@@ -40,6 +99,7 @@ class ToolRouter:
         *,
         explicit_user_command: bool = False,
         approved: bool = False,
+        idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         call_id = str(uuid.uuid4())
         started = time.monotonic()
@@ -54,12 +114,12 @@ class ToolRouter:
                 metadata={"tool": tool_name, "call_id": call_id, "duration_ms": 0},
             )
 
-        missing = [k for k in tool.required_args if k not in args]
-        if missing:
+        validation_err = validate_arguments(tool, args)
+        if validation_err is not None:
             duration_ms = int((time.monotonic() - started) * 1000)
             return tool_err(
                 "INVALID_ARGUMENTS",
-                f"Missing required arguments: {', '.join(missing)}",
+                validation_err,
                 retryable=False,
                 metadata={"tool": tool.name, "call_id": call_id, "duration_ms": duration_ms},
             )
@@ -84,12 +144,47 @@ class ToolRouter:
                 },
             )
 
+        if tool.execution_mode == "background":
+            if self._task_manager is None:
+                duration_ms = int((time.monotonic() - started) * 1000)
+                return tool_err(
+                    "TASK_MANAGER_UNAVAILABLE",
+                    "Background execution requires TaskManager",
+                    retryable=False,
+                    metadata={"tool": tool.name, "call_id": call_id, "duration_ms": duration_ms},
+                )
+            task, created = self._task_manager.enqueue(
+                task_type=tool.task_type,
+                title=f"Tool: {tool.name}",
+                payload={"tool_name": tool.name, "arguments": args},
+                idempotency_key=idempotency_key,
+            )
+            duration_ms = int((time.monotonic() - started) * 1000)
+            return tool_ok(
+                {
+                    "task_id": task.id,
+                    "status": task.status,
+                    "created": created,
+                },
+                metadata={
+                    "tool": tool.name,
+                    "call_id": call_id,
+                    "execution_mode": "background",
+                    "duration_ms": duration_ms,
+                },
+            )
+
         try:
             result = await asyncio.wait_for(tool.execute(args), timeout=tool.timeout_seconds)
             duration_ms = int((time.monotonic() - started) * 1000)
             return tool_ok(
                 result,
-                metadata={"tool": tool.name, "call_id": call_id, "duration_ms": duration_ms},
+                metadata={
+                    "tool": tool.name,
+                    "call_id": call_id,
+                    "execution_mode": "sync",
+                    "duration_ms": duration_ms,
+                },
             )
         except TimeoutError:
             duration_ms = int((time.monotonic() - started) * 1000)
@@ -130,6 +225,7 @@ class UtcTimeTool(Tool):
     name = "get_current_time"
     description = "Returns current UTC ISO timestamp"
     risk_level = "LOW"
+    execution_mode = "sync"
 
     async def execute(self, arguments: dict[str, Any]) -> dict[str, str]:
         return {"utc_now": datetime.now(timezone.utc).isoformat()}

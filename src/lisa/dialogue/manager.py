@@ -4,12 +4,14 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass
 import logging
 from typing import Any
+import json
 
 from lisa.database.connection import Database
 from lisa.database.repositories.conversations import ConversationRepository
 from lisa.database.repositories.identity import IdentityRepository
 from lisa.dialogue.context_builder import ContextBuilder
 from lisa.llm.base import LLMError, LLMProvider
+from lisa.tools.router import ToolRouter
 
 from lisa.core.config import LLMRolesConfig
 from lisa.llm.router import LLMRouter
@@ -27,20 +29,23 @@ class DialogueResult:
 
 class DialogueManager:
     def __init__(
-        self,
-        *,
-        db: Database,
-        llm: LLMProvider | LLMRouter,
-        context_builder: ContextBuilder,
-        identity_repo: IdentityRepository | None = None,
-        conv_repo: ConversationRepository | None = None,
-    ) -> None:
-        self._db = db
-        self._router = llm if isinstance(llm, LLMRouter) else LLMRouter(llm, LLMRolesConfig())
-        # self._llm = llm
-        self._context_builder = context_builder
-        self._identity_repo = identity_repo or IdentityRepository()
-        self._conv_repo = conv_repo or ConversationRepository()
+            self,
+            *,
+            db: Database,
+            llm: LLMProvider | LLMRouter,
+            context_builder: ContextBuilder,
+            tool_router: ToolRouter | None = None,
+            max_tool_rounds: int = 3,
+            identity_repo: IdentityRepository | None = None,
+            conv_repo: ConversationRepository | None = None,
+        ) -> None:
+            self._db = db
+            self._router = llm if isinstance(llm, LLMRouter) else LLMRouter(llm, LLMRolesConfig())
+            self._context_builder = context_builder
+            self._tool_router = tool_router
+            self._max_tool_rounds = max_tool_rounds
+            self._identity_repo = identity_repo or IdentityRepository()
+            self._conv_repo = conv_repo or ConversationRepository()
 
     def resolve_sender(
         self,
@@ -124,6 +129,7 @@ class DialogueManager:
                 "Локальная модель сейчас недоступна. Попробуйте повторить запрос позже — "
                 "сообщение сохранено в истории."
             )
+            
             with self._db.transaction() as conn:
                 self._conv_repo.append_message(
                     conn,
@@ -139,6 +145,50 @@ class DialogueManager:
                 reply_text=fallback_text,
                 llm_ok=False,
             )
+
+        tools_schema = (
+            self._tool_router._registry.openai_schemas() if self._tool_router is not None else None
+        )
+        rounds = 0
+        while llm_resp.tool_calls and self._tool_router is not None and rounds < self._max_tool_rounds:
+            rounds += 1
+            prompt_messages.append(
+                {
+                    "role": "assistant",
+                    "content": llm_resp.content or "",
+                    "tool_calls": llm_resp.tool_calls,
+                }
+            )
+            for tc in llm_resp.tool_calls:
+                tc_id = str(tc.get("id") or f"call_{rounds}")
+                fn = tc.get("function") if isinstance(tc, dict) else {}
+                fn_name = str(fn.get("name") or "") if isinstance(fn, dict) else ""
+                raw_args = fn.get("arguments") if isinstance(fn, dict) else {}
+                if isinstance(raw_args, str):
+                    try:
+                        parsed_args = json.loads(raw_args)
+                    except json.JSONDecodeError:
+                        parsed_args = {}
+                elif isinstance(raw_args, dict):
+                    parsed_args = raw_args
+                else:
+                    parsed_args = {}
+
+                envelope = await self._tool_router.call(fn_name, parsed_args)
+                prompt_messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": tc_id,
+                        "content": json.dumps(envelope, ensure_ascii=False),
+                    }
+                )
+
+            next_resp = await self._router.complete_role(
+                "deep", prompt_messages, tools=tools_schema or None
+            )
+            if next_resp is None:
+                break
+            llm_resp = next_resp
 
         with self._db.transaction() as conn:
             self._conv_repo.append_message(
