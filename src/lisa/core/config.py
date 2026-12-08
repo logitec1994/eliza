@@ -14,7 +14,6 @@ from lisa.core.exceptions import ConfigurationError
 class StrictBaseModel(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
-
 class AppSection(StrictBaseModel):
     timezone: str = "Europe/Kyiv"
     database_path: str = "data/lisa.sqlite3"
@@ -54,6 +53,11 @@ class TelegramSection(StrictBaseModel):
             raise ValueError("allowed_user_ids must contain only positive integers")
         return self
 
+class LLMRolesConfig(StrictBaseModel):
+    surface_enabled: bool = False
+    reflection_enabled: bool = True
+    prompts: dict[str, str] = Field(default_factory=dict)
+
 
 class AppConfigFile(StrictBaseModel):
     app: AppSection
@@ -79,6 +83,7 @@ class LLMSection(StrictBaseModel):
     max_context_tokens: int = Field(gt=0, default=32768)
     reserve_for_response: int = Field(gt=0, default=4096)
     capabilities: LLMCapabilities = Field(default_factory=LLMCapabilities)
+    roles: LLMRolesConfig = Field(default_factory=LLMRolesConfig)
 
     @model_validator(mode="after")
     def validate_budget(self) -> LLMSection:

@@ -11,6 +11,9 @@ from lisa.database.repositories.identity import IdentityRepository
 from lisa.dialogue.context_builder import ContextBuilder
 from lisa.llm.base import LLMError, LLMProvider
 
+from lisa.core.config import LLMRolesConfig
+from lisa.llm.router import LLMRouter
+
 logger = logging.getLogger("lisa.dialogue.manager")
 
 
@@ -27,13 +30,14 @@ class DialogueManager:
         self,
         *,
         db: Database,
-        llm: LLMProvider,
+        llm: LLMProvider | LLMRouter,
         context_builder: ContextBuilder,
         identity_repo: IdentityRepository | None = None,
         conv_repo: ConversationRepository | None = None,
     ) -> None:
         self._db = db
-        self._llm = llm
+        self._router = llm if isinstance(llm, LLMRouter) else LLMRouter(llm, LLMRolesConfig())
+        # self._llm = llm
         self._context_builder = context_builder
         self._identity_repo = identity_repo or IdentityRepository()
         self._conv_repo = conv_repo or ConversationRepository()
@@ -91,9 +95,20 @@ class DialogueManager:
         prompt_messages: list[dict[str, Any]] = self._context_builder.build(
             history=history, user_message=text
         )
+        if self._router.is_role_enabled("surface"):
+            try:
+                await self._router.complete_role(
+                    "surface",
+                    [{"role": "user", "content": text}],
+                    max_tokens=128,
+                )
+            except LLMError:
+                pass
 
         try:
-            llm_resp = await self._llm.chat(prompt_messages, role="deep")
+            llm_resp = await self._router.complete_role("deep", prompt_messages)
+            if llm_resp is None:
+                raise LLMError("ROLE_DISABLED", "Deep role is disabled", retryable=False)
         except LLMError as exc:
             logger.warning(
                 "LLM unavailable during message handling",
