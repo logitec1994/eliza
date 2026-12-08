@@ -1,0 +1,1 @@
+"""Lisa — local AI companion."""

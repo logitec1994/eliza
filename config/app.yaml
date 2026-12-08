@@ -1,0 +1,10 @@
+app:
+  timezone: Europe/Kyiv
+  database_path: data/lisa.sqlite3
+  log_path: data/logs
+  conversation_completion_mode: timeout # timeout | manual
+  conversation_idle_timeout_minutes: 30
+  pending_question_ttl_hours: 24
+
+telegram:
+  allowed_user_ids: []
