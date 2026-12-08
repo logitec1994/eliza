@@ -29,10 +29,82 @@ def load_migrations(migrations_dir: Path | None = None) -> list[Migration]:
     migrations.sort(key=lambda m: m.version)
     return migrations
 
+def _split_sql_statements(sql: str) -> list[str]:
+    statements: list[str] = []
+    buf: list[str] = []
+    in_single_quote = False
+    in_line_comment = False
+    block_depth = 0
+    i = 0
+    n = len(sql)
+
+    while i < n:
+        ch = sql[i]
+        nxt = sql[i + 1] if i + 1 < n else ""
+
+        if in_line_comment:
+            buf.append(ch)
+            if ch == "\n":
+                in_line_comment = False
+            i += 1
+            continue
+
+        if in_single_quote:
+            buf.append(ch)
+            if ch == "'" and nxt == "'":
+                buf.append(nxt)
+                i += 2
+                continue
+            if ch == "'":
+                in_single_quote = False
+            i += 1
+            continue
+
+        if ch == "-" and nxt == "-":
+            in_line_comment = True
+            buf.append(ch)
+            buf.append(nxt)
+            i += 2
+            continue
+
+        if ch == "'":
+            in_single_quote = True
+            buf.append(ch)
+            i += 1
+            continue
+
+        if ch.isalpha() and (i == 0 or not (sql[i - 1].isalnum() or sql[i - 1] == "_")):
+            j = i
+            while j < n and (sql[j].isalnum() or sql[j] == "_"):
+                j += 1
+            word = sql[i:j].upper()
+            if word == "BEGIN":
+                block_depth += 1
+            elif word == "END" and block_depth > 0:
+                block_depth -= 1
+            buf.append(sql[i:j])
+            i = j
+            continue
+
+        if ch == ";" and block_depth == 0:
+            stmt = "".join(buf).strip()
+            if stmt:
+                statements.append(stmt)
+            buf.clear()
+            i += 1
+            continue
+
+        buf.append(ch)
+        i += 1
+
+    tail = "".join(buf).strip()
+    if tail:
+        statements.append(tail)
+    return statements
+
 
 def _execute_sql_statements(conn: sqlite3.Connection, sql: str) -> None:
-    statements = [stmt.strip() for stmt in sql.split(";") if stmt.strip()]
-    for stmt in statements:
+    for stmt in _split_sql_statements(sql):
         conn.execute(f"{stmt};")
 
 
