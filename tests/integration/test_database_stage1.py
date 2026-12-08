@@ -18,7 +18,7 @@ def test_migrations_and_wal_mode(tmp_path: Path) -> None:
         mode = conn.execute("PRAGMA journal_mode;").fetchone()[0]
         fk = conn.execute("PRAGMA foreign_keys;").fetchone()[0]
 
-    assert version == 5
+    assert version == 6
     assert str(mode).lower() == "wal"
     assert fk == 1
 
