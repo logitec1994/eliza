@@ -37,9 +37,15 @@ llm:
 """,
         encoding="utf-8",
     )
-    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "test-token")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("TELEGRAM_BOT_TOKEN", raising=False)
+    (tmp_path / ".env").write_text("TELEGRAM_BOT_TOKEN=test-token\n", encoding="utf-8")
 
     settings = load_settings(config_dir=cfg_dir, require_bot_token=True)
+    assert settings.telegram_bot_token == "test-token"
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "environment-token")
+    settings = load_settings(config_dir=cfg_dir, require_bot_token=True)
+    assert settings.telegram_bot_token == "environment-token"
     assert settings.telegram.allowed_user_ids == [123456789]
     assert settings.app.pending_question_ttl_hours is None
 

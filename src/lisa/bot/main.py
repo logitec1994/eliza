@@ -2,137 +2,80 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
-from pathlib import Path
+import sys
 
-from aiogram import Bot, Dispatcher, Router
+from aiogram import Bot
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
-from aiogram.filters import CommandStart
-from aiogram.types import Message
 
-from lisa.agents.manager import DelegationManager
+from lisa.core.config import Settings, load_settings
+from lisa.core.exceptions import ConfigurationError
 from lisa.database.connection import Database
 from lisa.database.migrations import apply_migrations
+from lisa.dialogue.context_builder import ContextBuilder
+from lisa.dialogue.manager import DialogueManager
+from lisa.llm.openai_compatible import OpenAICompatibleProvider
 from lisa.observability.audit import AuditLogger
-from lisa.observability.diagnostics import collect_diagnostics
 from lisa.observability.logging import configure_logging
-from lisa.proactive.notifier import ProactiveNotifier
-
-router = Router(name="core_entry")
+from lisa.telegram.bot import create_telegram_dispatcher
 
 
-@router.message(CommandStart())
-async def handle_start(message: Message, audit: AuditLogger) -> None:
-    tg_user_id = str(message.from_user.id) if message.from_user else None
-    audit.record(
-        action="telegram.start",
-        actor_type="telegram_user",
-        actor_id=tg_user_id,
-        entity_type="chat",
-        entity_id=message.chat.id,
-    )
-    await message.answer("Лиза на связи. Ядро запущено, напиши сообщение для проверки.")
-
-
-@router.message()
-async def handle_text(
-    message: Message,
-    db: Database,
-    audit: AuditLogger,
-) -> None:
-    if not message.text:
-        await message.answer("Пока принимаю только текстовые сообщения.")
-        return
-    if message.text.strip() == "/diag":
-        diag = collect_diagnostics(db, recent_audit_limit=5)
-        await message.answer(
-            f"Schema v{diag['schema_version']}, journal={diag['journal_mode']}, "
-            f"tasks={diag['tasks_by_status']}, pending_q={diag['pending_questions_count']}"
-        )
-        return
-
-    tg_user_id = str(message.from_user.id) if message.from_user else None
-    audit.record(
-        action="telegram.message_received",
-        actor_type="telegram_user",
-        actor_id=tg_user_id,
-        entity_type="chat",
-        entity_id=message.chat.id,
-        details={"text_len": len(message.text)},
-    )
-    await message.answer(f"Принято ({len(message.text)} симв.): {message.text}")
-
-
-async def _on_startup(
-    bot: Bot,
-    db: Database,
-    audit: AuditLogger,
-) -> None:
+async def run_bot(settings: Settings) -> None:
+    if not settings.telegram_bot_token:
+        raise ConfigurationError("Environment variable TELEGRAM_BOT_TOKEN is required")
+    configure_logging(json_logs=True)
+    db = Database(settings.app.database_path)
     with db.transaction() as conn:
         version = apply_migrations(conn)
+    audit = AuditLogger(db)
     audit.record(
         action="bot.startup",
         actor_type="process",
         details={"schema_version": version},
     )
-    logging.getLogger("lisa.bot").info("Bot started on schema v%s", version)
+    logger = logging.getLogger("lisa.bot")
+    logger.info("Bot started on schema v%s", version)
 
-
-async def _on_shutdown(bot: Bot, db: Database, audit: AuditLogger) -> None:
-    audit.record(action="bot.shutdown", actor_type="process")
-    close_fn = getattr(db, "close", None)
-    if callable(close_fn):
-        close_fn()
-    await bot.session.close()
-
-
-async def run_bot(
-    *,
-    token: str,
-    db_path: Path,
-) -> None:
-    configure_logging(json_logs=True)
-    db = Database(db_path)
-    audit = AuditLogger(db)
-    delegation = DelegationManager(db=db)
-
-    async def _send_telegram(person_id: int, conversation_id: int | None, text: str) -> bool:
-        # Подключим резолв внешнего chat_id по person_id/conversation_id на следующем шаге
-        return False
-
-    notifier = ProactiveNotifier(db=db, audit_logger=audit, sender=_send_telegram)
-
+    llm = OpenAICompatibleProvider(
+        settings.llm,
+        api_key=settings.llm_api_key,
+        db=db,
+    )
+    dialogue = DialogueManager(
+        db=db,
+        llm=llm,
+        context_builder=ContextBuilder(
+            max_context_tokens=settings.llm.max_context_tokens,
+            reserve_for_response=settings.llm.reserve_for_response,
+        ),
+    )
     bot = Bot(
-        token=token,
+        token=settings.telegram_bot_token,
         default=DefaultBotProperties(parse_mode=ParseMode.HTML),
     )
-    dp = Dispatcher()
-    dp.include_router(router)
-    dp.startup.register(_on_startup)
-    dp.shutdown.register(_on_shutdown)
-
-    dp.workflow_data.update(
-        {
-            "db": db,
-            "audit": audit,
-            "delegation": delegation,
-            "notifier": notifier,
-        }
+    dp = create_telegram_dispatcher(
+        allowed_user_ids=set(settings.telegram.allowed_user_ids),
+        db=db,
+        llm=llm,
+        dialogue=dialogue,
     )
+    dp.workflow_data.update({"db": db, "audit": audit})
 
     try:
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
+        audit.record(action="bot.shutdown", actor_type="process")
+        await llm.aclose()
         await bot.session.close()
 
 
 def main() -> int:
-    token = os.environ.get("LISA_BOT_TOKEN") or os.environ.get("BOT_TOKEN")
-    if not token:
-        raise RuntimeError("Set LISA_BOT_TOKEN (or BOT_TOKEN) before starting Lisa bot.")
-    db_path = Path(os.environ.get("LISA_DB_PATH", "/tmp/lisa_bot.sqlite3"))
-    asyncio.run(run_bot(token=token, db_path=db_path))
+    try:
+        settings = load_settings(require_bot_token=True)
+    except ConfigurationError as exc:
+        print(f"[CONFIG ERROR] {exc}", file=sys.stderr)
+        return 1
+    asyncio.run(run_bot(settings))
     return 0
 
 

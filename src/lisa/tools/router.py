@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
 import logging
 import time
-from typing import Any
 import uuid
+from datetime import UTC, datetime
+from typing import Any
 
-from lisa.security.permissions import PermissionManager
+from lisa.observability.audit import AuditLogger
+from lisa.security.confirmations import ConfirmationManager
+from lisa.security.permissions import PermissionManager, PolicyDecision
 from lisa.tasks.manager import TaskManager
 from lisa.tools.base import Tool, tool_err, tool_ok
 
@@ -87,10 +89,14 @@ class ToolRouter:
         registry: ToolRegistry,
         permissions: PermissionManager | None = None,
         task_manager: TaskManager | None = None,
+        confirmation_manager: ConfirmationManager | None = None,
+        audit_logger: AuditLogger | None = None,
     ) -> None:
         self._registry = registry
         self._permissions = permissions or PermissionManager()
         self._task_manager = task_manager
+        self._confirmations = confirmation_manager
+        self._audit = audit_logger
 
     async def call(
         self,
@@ -98,7 +104,8 @@ class ToolRouter:
         arguments: dict[str, Any] | None = None,
         *,
         explicit_user_command: bool = False,
-        approved: bool = False,
+        person_id: int | None = None,
+        confirmation_id: int | None = None,
         idempotency_key: str | None = None,
     ) -> dict[str, Any]:
         call_id = str(uuid.uuid4())
@@ -129,20 +136,71 @@ class ToolRouter:
             explicit_user_command=explicit_user_command,
             forbidden=tool.forbidden,
         )
-        if not decision.allowed and not approved:
-            duration_ms = int((time.monotonic() - started) * 1000)
-            code = "ACTION_FORBIDDEN" if tool.forbidden else "CONFIRMATION_REQUIRED"
-            return tool_err(
-                code,
-                decision.reason,
-                retryable=False,
-                metadata={
-                    "tool": tool.name,
-                    "call_id": call_id,
-                    "duration_ms": duration_ms,
+        if self._audit is not None:
+            self._audit.record(
+                action="tool.permission_allowed" if decision.allowed else "tool.permission_denied",
+                actor_type="person" if person_id is not None else "system",
+                person_id=person_id,
+                entity_type="tool",
+                entity_id=tool.name,
+                details={
+                    "risk_level": tool.risk_level,
+                    "reason": decision.reason,
                     "requires_confirmation": decision.requires_confirmation,
                 },
             )
+        if not decision.allowed:
+            duration_ms = int((time.monotonic() - started) * 1000)
+            confirmation_metadata: dict[str, Any] = {}
+            if tool.forbidden:
+                code = "ACTION_FORBIDDEN"
+            elif (
+                confirmation_id is not None
+                and person_id is not None
+                and self._confirmations is not None
+            ):
+                confirmation = self._confirmations.consume_approved(
+                    confirmation_id=confirmation_id,
+                    person_id=person_id,
+                    action_type=tool.name,
+                    payload=args,
+                )
+                if (
+                    confirmation.status == "approved"
+                    and confirmation.action_type == tool.name
+                    and confirmation.payload == args
+                ):
+                    decision = PolicyDecision(True, False, "Action confirmed by its owner")
+                    code = ""
+                else:
+                    code = "CONFIRMATION_INVALID"
+            elif decision.requires_confirmation:
+                code = "CONFIRMATION_REQUIRED"
+                if person_id is not None and self._confirmations is not None:
+                    pending_id = self._confirmations.request(
+                        person_id=person_id,
+                        action_type=tool.name,
+                        risk_level=tool.risk_level,
+                        summary=f"Execute tool {tool.name} with the requested arguments",
+                        payload=args,
+                    )
+                    confirmation_metadata["confirmation_id"] = pending_id
+            else:
+                code = "ACTION_FORBIDDEN"
+
+            if code:
+                return tool_err(
+                    code,
+                    decision.reason,
+                    retryable=False,
+                    metadata={
+                        "tool": tool.name,
+                        "call_id": call_id,
+                        "duration_ms": duration_ms,
+                        "requires_confirmation": decision.requires_confirmation,
+                        **confirmation_metadata,
+                    },
+                )
 
         if tool.execution_mode == "background":
             if self._task_manager is None:
@@ -228,4 +286,4 @@ class UtcTimeTool(Tool):
     execution_mode = "sync"
 
     async def execute(self, arguments: dict[str, Any]) -> dict[str, str]:
-        return {"utc_now": datetime.now(timezone.utc).isoformat()}
+        return {"utc_now": datetime.now(UTC).isoformat()}

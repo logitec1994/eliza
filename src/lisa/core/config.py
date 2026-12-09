@@ -6,6 +6,7 @@ from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
+from dotenv import load_dotenv
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, ValidationError, model_validator
 
 from lisa.core.exceptions import ConfigurationError
@@ -123,12 +124,15 @@ def _check_writable_dir(target_path: Path, label: str) -> None:
     try:
         directory.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        raise ConfigurationError(f"Cannot create directory for {label} ({directory}): {exc}") from exc
+        raise ConfigurationError(
+            f"Cannot create directory for {label} ({directory}): {exc}"
+        ) from exc
     if not os.access(directory, os.R_OK | os.W_OK):
         raise ConfigurationError(f"Directory for {label} is not readable/writable: {directory}")
 
 
 def load_settings(config_dir: Path = Path("config"), require_bot_token: bool = True) -> Settings:
+    load_dotenv(Path(".env"), override=False)
     try:
         app_raw = _read_yaml(config_dir / "app.yaml")
         llm_raw = _read_yaml(config_dir / "llm.yaml")
