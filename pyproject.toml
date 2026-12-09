@@ -22,6 +22,7 @@ dev = [
 
 [project.scripts]
 lisa-bot = "lisa.bot.main:main"
+lisa-db-backup = "lisa.database.backup:main"
 
 [build-system]
 requires = ["hatchling"]

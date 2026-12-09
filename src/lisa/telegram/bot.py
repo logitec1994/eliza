@@ -11,7 +11,11 @@ from lisa.database.connection import Database
 from lisa.dialogue.manager import DialogueManager
 from lisa.llm.base import LLMProvider
 from lisa.security.confirmations import ConfirmationManager
-from lisa.telegram.status_view import build_diagnostics_text, build_status_text
+from lisa.telegram.status_view import (
+    RuntimeServiceStatus,
+    build_diagnostics_text,
+    build_status_text,
+)
 from lisa.tools.router import ToolRouter
 
 logger = logging.getLogger("lisa.telegram.bot")
@@ -47,6 +51,7 @@ def create_telegram_dispatcher(
     dialogue: DialogueManager,
     confirmation_manager: ConfirmationManager | None = None,
     tool_router: ToolRouter | None = None,
+    runtime_status: RuntimeServiceStatus | None = None,
 ) -> Dispatcher:
     dp = Dispatcher()
 
@@ -65,14 +70,14 @@ def create_telegram_dispatcher(
         uid = message.from_user.id if message.from_user else None
         if not is_allowed(uid):
             return
-        await message.answer(await build_status_text(db, llm))
+        await message.answer(await build_status_text(db, llm, runtime_status))
 
     @dp.message(Command("diagnostics"))
     async def cmd_diagnostics(message: Message) -> None:
         uid = message.from_user.id if message.from_user else None
         if not is_allowed(uid):
             return
-        await message.answer(build_diagnostics_text(db))
+        await message.answer(build_diagnostics_text(db, runtime_status))
 
     @dp.message(F.text)
     async def on_text(message: Message) -> None:

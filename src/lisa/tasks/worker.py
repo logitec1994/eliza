@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
-from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+import inspect
 import json
 import logging
+from collections.abc import Awaitable, Callable
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from lisa.database.connection import Database
@@ -53,7 +54,7 @@ class TaskWorker:
 
     def recover_inflight_tasks(self) -> int:
         """Re-queues tasks stuck in dispatching/running or with expired lease."""
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
         recovered = 0
         with self._db.transaction() as conn:
             rows = conn.execute(
@@ -87,7 +88,7 @@ class TaskWorker:
         return recovered
 
     def _claim_next_task(self) -> tuple[int, str, dict[str, Any], int, int, float] | None:
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         now_iso = now.isoformat()
         lease_until_iso = (now + timedelta(seconds=self._lease_seconds)).isoformat()
 
@@ -155,7 +156,7 @@ class TaskWorker:
 
             if attempts < max_attempts:
                 delay = self._retry_backoff_seconds * (2 ** (attempts - 1))
-                next_run = (datetime.now(timezone.utc) + timedelta(seconds=delay)).isoformat()
+                next_run = (datetime.now(UTC) + timedelta(seconds=delay)).isoformat()
                 conn.execute(
                     """
                     UPDATE tasks
@@ -187,7 +188,7 @@ class TaskWorker:
                         completed_at = ?
                     WHERE id = ?;
                     """,
-                    (terminal, error_msg, datetime.now(timezone.utc).isoformat(), task_id),
+                    (terminal, error_msg, datetime.now(UTC).isoformat(), task_id),
                 )
                 conn.execute(
                     """
@@ -235,9 +236,10 @@ class TaskWorker:
                 exc_info=exc,
                 extra={"component": "worker", "event_type": "task.error", "task_id": task_id},
             )
+            retry_attempts = attempts if getattr(exc, "retryable", True) else max_attempts
             self._handle_failure(
                 task_id=task_id,
-                attempts=attempts,
+                attempts=retry_attempts,
                 max_attempts=max_attempts,
                 error_msg=str(exc),
                 is_timeout=False,
@@ -259,7 +261,7 @@ class TaskWorker:
                     """,
                     (
                         json.dumps(result, ensure_ascii=False),
-                        datetime.now(timezone.utc).isoformat(),
+                        datetime.now(UTC).isoformat(),
                         task_id,
                     ),
                 )
@@ -272,10 +274,81 @@ class TaskWorker:
                 )
         return True
 
+    async def run_once_async(self) -> bool:
+        claimed = self._claim_next_task()
+        if claimed is None:
+            return False
+
+        task_id, task_type, payload, attempts, max_attempts, timeout_seconds = claimed
+        handler = self._handlers.get(task_type)
+        if handler is None:
+            self._handle_failure(
+                task_id=task_id,
+                attempts=max_attempts,
+                max_attempts=max_attempts,
+                error_msg=f"No handler registered for task_type={task_type}",
+                is_timeout=False,
+            )
+            return True
+
+        try:
+            raw_result = handler(payload)
+            if inspect.isawaitable(raw_result):
+                result = await asyncio.wait_for(raw_result, timeout=timeout_seconds)
+            else:
+                result = raw_result
+        except TimeoutError:
+            self._handle_failure(
+                task_id=task_id,
+                attempts=attempts,
+                max_attempts=max_attempts,
+                error_msg=f"Task timed out after {timeout_seconds}s",
+                is_timeout=True,
+            )
+            return True
+        except Exception as exc:
+            logger.error(
+                "Task execution error",
+                exc_info=exc,
+                extra={"component": "worker", "event_type": "task.error", "task_id": task_id},
+            )
+            retry_attempts = attempts if getattr(exc, "retryable", True) else max_attempts
+            self._handle_failure(
+                task_id=task_id,
+                attempts=retry_attempts,
+                max_attempts=max_attempts,
+                error_msg=str(exc),
+                is_timeout=False,
+            )
+            return True
+
+        with self._db.transaction() as conn:
+            cur_row = conn.execute("SELECT status FROM tasks WHERE id = ?;", (task_id,)).fetchone()
+            if cur_row is not None and str(cur_row["status"]) != "cancelled":
+                conn.execute(
+                    """
+                    UPDATE tasks
+                    SET status = 'completed', result_json = ?, locked_by = NULL,
+                        locked_until = NULL, completed_at = ?
+                    WHERE id = ?;
+                    """,
+                    (
+                        json.dumps(result, ensure_ascii=False),
+                        datetime.now(UTC).isoformat(),
+                        task_id,
+                    ),
+                )
+                conn.execute(
+                    """INSERT INTO task_events (task_id, from_status, to_status, reason)
+                       VALUES (?, 'running', 'completed', 'done');""",
+                    (task_id,),
+                )
+        return True
+
     async def run_loop(self) -> None:
         self.recover_inflight_tasks()
         while not self._stop_event.is_set():
-            did_work = await asyncio.to_thread(self.run_once)
+            did_work = await self.run_once_async()
             if not did_work:
                 try:
                     await asyncio.wait_for(

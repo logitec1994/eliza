@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
 import json
 import logging
 import sqlite3
+from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -13,7 +13,7 @@ from lisa.database.repositories.tasks_outbox import TaskOutboxRepository, TaskRe
 from lisa.llm.base import LLMError
 from lisa.llm.router import LLMRouter
 from lisa.memory.manager import ALLOWED_CATEGORIES, MemoryManager
-from lisa.reflection.repository import ReflectionRepository, ReflectionResultRecord
+from lisa.reflection.repository import ReflectionRepository
 
 logger = logging.getLogger("lisa.reflection.engine")
 
@@ -43,8 +43,8 @@ def _parse_utc(ts: str) -> datetime:
     normalized = ts.replace("Z", "+00:00")
     dt = datetime.fromisoformat(normalized)
     if dt.tzinfo is None:
-        return dt.replace(tzinfo=timezone.utc)
-    return dt.astimezone(timezone.utc)
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
 
 
 def _extract_json_object(raw_text: str) -> dict[str, Any]:
@@ -113,7 +113,7 @@ class ReflectionEngine:
         if self._completion_mode != "timeout" or not self._router.is_role_enabled("reflection"):
             return []
 
-        current_utc = now or datetime.now(timezone.utc)
+        current_utc = now or datetime.now(UTC)
         cutoff = current_utc - timedelta(minutes=self._idle_timeout_minutes)
         completed_ids: list[int] = []
 
@@ -244,28 +244,49 @@ class ReflectionEngine:
         transcript = "\n".join(f"{r['role']}: {r['content']}" for r in msg_rows)
         instruction = (
             "Верни строго JSON без пояснений со структурой:\n"
-            '{"conversation_summary": "...", "memory_candidates": '
-            '[{"content": "...", "category": "fact|preference|profile|decision|project|routine|relationship|temporary", '
+            '{"conversation_summary": "...", '
+            '"memory_candidates": [{"content": "...", '
+            '"category": "fact|preference|profile|decision|project|routine|'
+            'relationship|temporary", '
             '"importance": 3, "confidence": 0.7, "reason": "..."}], '
-            '"contradictions": [], "unfinished_tasks": [], "observations": [], "requires_attention": false}'
+            '"contradictions": [], "unfinished_tasks": [], '
+            '"observations": [], "requires_attention": false}'
         )
-        llm_resp = await self._router.complete_role(
-            "reflection",
-            [
-                {"role": "system", "content": instruction},
-                {"role": "user", "content": f"Диалог:\n{transcript}"},
-            ],
-            temperature=0.2,
-            max_tokens=1024,
-        )
-        if llm_resp is None:
-            raise LLMError("ROLE_DISABLED", "Reflection role is disabled", retryable=False)
+        validation_error: Exception | None = None
+        validated: ReflectionPayloadSchema | None = None
+        for _attempt in range(2):
+            system_instruction = instruction
+            if validation_error is not None:
+                system_instruction += (
+                    "\nYour previous response was invalid ("
+                    f"{type(validation_error).__name__}). Re-analyze the same transcript and "
+                    "return one syntactically valid JSON object matching the requested schema. "
+                    "Do not add markdown or explanatory text."
+                )
+            llm_resp = await self._router.complete_role(
+                "reflection",
+                [
+                    {"role": "system", "content": system_instruction},
+                    {"role": "user", "content": f"Диалог:\n{transcript}"},
+                ],
+                temperature=0.0,
+                max_tokens=1024,
+            )
+            if llm_resp is None:
+                raise LLMError("ROLE_DISABLED", "Reflection role is disabled", retryable=False)
+            try:
+                raw_obj = _extract_json_object(llm_resp.content)
+                validated = ReflectionPayloadSchema.model_validate(raw_obj)
+                break
+            except (ValueError, ValidationError) as exc:
+                validation_error = exc
 
-        raw_obj = _extract_json_object(llm_resp.content)
-        try:
-            validated = ReflectionPayloadSchema.model_validate(raw_obj)
-        except ValidationError as exc:
-            raise ValueError(f"Reflection schema validation failed: {exc}") from exc
+        if validated is None:
+            raise LLMError(
+                "INVALID_REFLECTION_OUTPUT",
+                "Reflection model returned invalid JSON after one repair attempt",
+                retryable=False,
+            ) from validation_error
 
         for cand in validated.memory_candidates:
             category = cand.category if cand.category in ALLOWED_CATEGORIES else "fact"

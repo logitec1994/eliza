@@ -5,7 +5,8 @@ app:
   conversation_completion_mode: timeout # timeout | manual
   conversation_idle_timeout_minutes: 30
   pending_question_ttl_hours: 24
-  confirmation_demo_tool_enabled: false
+  confirmation_demo_tool_enabled: true
+  background_demo_tool_enabled: true
 
 telegram:
   allowed_user_ids: [

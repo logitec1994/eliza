@@ -1,5 +1,5 @@
-from datetime import datetime, timedelta, timezone
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +19,7 @@ from lisa.tasks.worker import TaskWorker
 class MockReflectionLLM(LLMProvider):
     def __init__(self) -> None:
         self.calls = 0
+        self.responses: list[str | None] = []
 
     async def chat(
         self,
@@ -30,6 +31,14 @@ class MockReflectionLLM(LLMProvider):
         max_tokens: int | None = None,
     ) -> LLMChatResponse:
         self.calls += 1
+        if self.responses:
+            response = self.responses.pop(0)
+            if response is not None:
+                return LLMChatResponse(
+                    content=response,
+                    model="gemma-local",
+                    usage=TokenUsage(prompt_tokens=40, completion_tokens=30, total_tokens=70),
+                )
         payload = {
             "conversation_summary": "Пользователь настроил NixOS и планирует использовать SQLite",
             "memory_candidates": [
@@ -89,16 +98,20 @@ async def test_reflection_timeout_pending_question_deferral_and_idempotency(tmp_
         )
 
     mock_llm = MockReflectionLLM()
+    mock_llm.responses = ["not valid JSON", None]
     router = LLMRouter(mock_llm, LLMRolesConfig(reflection_enabled=True))
     memory = MemoryManager(db)
     engine = ReflectionEngine(db=db, router=router, memory_manager=memory)
 
-    future_now = datetime.now(timezone.utc) + timedelta(minutes=35)
+    future_now = datetime.now(UTC) + timedelta(minutes=35)
     assert engine.sweep_idle_conversations(now=future_now) == []
 
     # Resolve pending_question -> next sweep completes segment & emits Outbox event
     with db.transaction() as conn:
-        conn.execute("UPDATE pending_questions SET status = 'answered' WHERE person_id = ?;", (person.id,))
+        conn.execute(
+            "UPDATE pending_questions SET status = 'answered' WHERE person_id = ?;",
+            (person.id,),
+        )
 
     completed = engine.sweep_idle_conversations(now=future_now)
     assert completed == [conv.id]
@@ -126,6 +139,7 @@ async def test_reflection_timeout_pending_question_deferral_and_idempotency(tmp_
         ).fetchall()
 
     assert len(refl_rows) == 1
+    assert mock_llm.calls == 2
     assert "NixOS" in refl_rows[0]["conversation_summary"]
     assert len(cand_rows) == 1
     assert cand_rows[0]["status"] == "quarantined"

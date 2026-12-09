@@ -9,6 +9,8 @@ from lisa.dialogue.context_builder import ContextBuilder
 from lisa.dialogue.manager import DialogueManager
 from lisa.llm.base import LLMChatResponse, LLMProvider, TokenUsage
 from lisa.tasks.manager import TaskManager
+from lisa.tasks.worker import TaskWorker
+from lisa.tools.background_demo import BackgroundDemoTool
 from lisa.tools.base import Tool
 from lisa.tools.confirmation_demo import ConfirmationDemoTool
 from lisa.tools.router import ToolRegistry, ToolRouter, UtcTimeTool
@@ -101,6 +103,10 @@ async def test_schema_validation_background_routing_and_tool_loop(tmp_path: Path
     assert bg["ok"] is True
     assert bg["metadata"]["execution_mode"] == "background"
     assert isinstance(bg["data"]["task_id"], int)
+    worker = TaskWorker(db=db, worker_id="tool-worker")
+    worker.register_handler("internal", router.execute_background_task)
+    assert await worker.run_once_async() is True
+    assert tm.get_task(bg["data"]["task_id"]).status == "completed"
 
     # Full tool_calls loop through DialogueManager
     llm = ToolCallingLLM()
@@ -134,10 +140,20 @@ class AgentProbeTool(Tool):
 def test_confirmation_demo_tool_is_opt_in() -> None:
     default_registry = create_tool_registry()
     assert default_registry.get("confirmation_demo") is None
+    assert default_registry.get("background_demo") is None
 
-    demo_registry = create_tool_registry(enable_confirmation_demo=True)
+    demo_registry = create_tool_registry(
+        enable_confirmation_demo=True,
+        enable_background_demo=True,
+    )
     assert demo_registry.get("confirmation_demo", agent_id="lisa") is not None
     assert demo_registry.get("confirmation_demo", agent_id="research") is None
+    assert demo_registry.get("background_demo", agent_id="lisa") is not None
+
+
+async def test_background_demo_completes_without_external_side_effects() -> None:
+    result = await BackgroundDemoTool().execute({"note": "manual test"})
+    assert result["result"] == "Background demo completed: manual test"
 
 
 async def test_confirmation_demo_has_no_external_side_effects() -> None:

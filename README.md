@@ -379,6 +379,18 @@ Acceptance-сценарии раздела 19.3 разделяются на об
 6. Обязателен автоматизированный тест: создать тестовую БД, записать связанные данные, создать backup, восстановить в отдельный файл и проверить целостность и сохранность записей.
 7. Ошибка backup/restore должна быть видна в логах и диагностике. Нельзя молча считать резервную копию успешной.
 
+Ручные команды после `nix develop`:
+
+```bash
+BACKUP_PATH="$(uv run lisa-db-backup create --directory data/backups)"
+uv run lisa-db-backup check "$BACKUP_PATH"
+# Stop the bot before running restore.
+uv run lisa-db-backup restore --source "$BACKUP_PATH" \
+  --destination data/lisa-restored.sqlite3 --confirm-app-stopped
+```
+
+Восстановление создаёт новый файл, не перезаписывая рабочую базу. Перед восстановлением необходимо остановить Telegram polling, Worker и Dispatcher; после проверки целостности переключить `app.database_path` на восстановленный файл вручную.
+
 #### 0.12.5. Telegram streaming и временный статус
 
 1. Streaming поддерживается на уровне LLM Client, но не требует отправлять пользователю отдельное Telegram-сообщение на каждый токен.

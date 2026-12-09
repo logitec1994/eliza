@@ -87,6 +87,13 @@ class ToolRegistry:
     def openai_schemas(self, *, agent_id: str = "lisa") -> list[dict[str, Any]]:
         return [tool.to_openai_schema() for tool in self._tools.get(agent_id, {}).values()]
 
+    def iter_tools(self) -> list[tuple[str, Tool]]:
+        return [
+            (agent_id, tool)
+            for agent_id, tools in self._tools.items()
+            for tool in tools.values()
+        ]
+
 
 class ToolRouter:
     def __init__(
@@ -105,6 +112,22 @@ class ToolRouter:
 
     def openai_schemas(self, *, agent_id: str = "lisa") -> list[dict[str, Any]]:
         return self._registry.openai_schemas(agent_id=agent_id)
+
+    async def execute_background_task(self, payload: dict[str, Any]) -> Any:
+        agent_id = payload.get("agent_id")
+        tool_name = payload.get("tool_name")
+        arguments = payload.get("arguments")
+        if not isinstance(agent_id, str) or not isinstance(tool_name, str):
+            raise ValueError("Background tool task has no valid agent_id/tool_name")
+        if not isinstance(arguments, dict):
+            raise ValueError("Background tool task arguments must be an object")
+        tool = self._registry.get(tool_name, agent_id=agent_id)
+        if tool is None or tool.execution_mode != "background":
+            raise ValueError(f"Background tool {tool_name!r} is not registered for {agent_id!r}")
+        validation_error = validate_arguments(tool, arguments)
+        if validation_error is not None:
+            raise ValueError(validation_error)
+        return await tool.execute(arguments)
 
     async def call(
         self,

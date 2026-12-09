@@ -1,9 +1,8 @@
+import json
 from pathlib import Path
 from typing import Any
-import json
 
 import httpx
-import pytest
 
 from lisa.application.outbox import OutboxDispatcher
 from lisa.core.config import LLMSection
@@ -16,7 +15,11 @@ from lisa.llm.openai_compatible import OpenAICompatibleProvider
 from lisa.tasks.manager import TaskManager
 from lisa.tasks.worker import TaskWorker
 from lisa.telegram.bot import safe_delete_message, safe_edit_message
-from lisa.telegram.status_view import build_diagnostics_text, build_status_text
+from lisa.telegram.status_view import (
+    RuntimeServiceStatus,
+    build_diagnostics_text,
+    build_status_text,
+)
 from lisa.tools.base import Tool
 from lisa.tools.router import ToolRegistry, ToolRouter, UtcTimeTool
 
@@ -54,7 +57,9 @@ async def test_mvp_acceptance_scenarios(tmp_path: Path) -> None:
             200,
             json={
                 "model": "gemma-local",
-                "choices": [{"message": {"content": f"Echo: {last_user}"}, "finish_reason": "stop"}],
+                "choices": [
+                    {"message": {"content": f"Echo: {last_user}"}, "finish_reason": "stop"}
+                ],
                 "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": 15},
             },
         )
@@ -153,7 +158,9 @@ async def test_mvp_acceptance_scenarios(tmp_path: Path) -> None:
     assert worker.run_once() is True
 
     with reopened_db.connect() as conn:
-        status_row = conn.execute("SELECT status, result_json FROM tasks WHERE id = ?;", (t1.id,)).fetchone()
+        status_row = conn.execute(
+            "SELECT status, result_json FROM tasks WHERE id = ?;", (t1.id,)
+        ).fetchone()
     assert status_row["status"] == "completed"
     assert '"doubled": 4' in status_row["result_json"]
 
@@ -170,9 +177,14 @@ async def test_mvp_acceptance_scenarios(tmp_path: Path) -> None:
     assert delivered_count == 1
 
     # Scenario 10: /status and /diagnostics
-    status_text = await build_status_text(reopened_db, provider)
+    status_text = await build_status_text(
+        reopened_db,
+        provider,
+        RuntimeServiceStatus(worker="stopped", outbox="stopped", scheduler="stopped"),
+    )
     diag_text = build_diagnostics_text(reopened_db)
     assert "LLM endpoint: доступен" in status_text
+    assert "Worker: stopped" in status_text
     assert "Outbox в очереди/обработке: 0" in diag_text
 
     # Scenario 14: edit/delete error on temp message does not fail flow

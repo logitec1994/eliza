@@ -48,16 +48,20 @@ llm:
     assert settings.telegram_bot_token == "environment-token"
     assert settings.telegram.allowed_user_ids == [123456789]
     assert settings.app.confirmation_demo_tool_enabled is False
+    assert settings.app.background_demo_tool_enabled is False
 
     app_yaml = cfg_dir / "app.yaml"
     app_config = app_yaml.read_text(encoding="utf-8")
     app_config = app_config.replace(
         "pending_question_ttl_hours: null",
-        "pending_question_ttl_hours: null\n  confirmation_demo_tool_enabled: true",
+        "pending_question_ttl_hours: null\n"
+        "  confirmation_demo_tool_enabled: true\n"
+        "  background_demo_tool_enabled: true",
     )
     app_yaml.write_text(app_config, encoding="utf-8")
     demo_settings = load_settings(config_dir=cfg_dir, require_bot_token=True)
     assert demo_settings.app.confirmation_demo_tool_enabled is True
+    assert demo_settings.app.background_demo_tool_enabled is True
 
     app_config = app_config.replace("allowed_user_ids: [123456789]", "allowed_user_ids: []")
     app_yaml.write_text(app_config, encoding="utf-8")

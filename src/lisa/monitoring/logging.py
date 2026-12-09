@@ -22,6 +22,7 @@ class JsonFormatter(logging.Formatter):
                 payload[key] = str(val)
         if record.exc_info:
             payload["exc_type"] = record.exc_info[0].__name__ if record.exc_info[0] else "Exception"
+            payload["stack_trace"] = self.formatException(record.exc_info)
         return json.dumps(payload, ensure_ascii=False)
 
 
