@@ -4,7 +4,7 @@ import logging
 from typing import Any
 
 from aiogram import Bot, Dispatcher, F
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandStart
 from aiogram.types import Message
 
 from lisa.database.connection import Database
@@ -49,6 +49,13 @@ def create_telegram_dispatcher(
     def is_allowed(user_id: int | None) -> bool:
         return user_id is not None and user_id in allowed_user_ids
 
+    @dp.message(CommandStart())
+    async def cmd_start(message: Message) -> None:
+        uid = message.from_user.id if message.from_user else None
+        if not is_allowed(uid):
+            return
+        await message.answer("Лиза на связи. Напишите сообщение, чтобы начать.")
+
     @dp.message(Command("status"))
     async def cmd_status(message: Message) -> None:
         uid = message.from_user.id if message.from_user else None
@@ -73,14 +80,23 @@ def create_telegram_dispatcher(
         display_name = message.from_user.full_name
 
         temp_msg = await message.answer("Сейчас проверю...")
-        result = await dialogue.handle_message(
-            platform="telegram",
-            external_user_id=str(uid),
-            text=text,
-            display_name=display_name,
-            platform_message_id=str(message.message_id),
-        )
-        await safe_delete_message(temp_msg)
+        try:
+            result = await dialogue.handle_message(
+                platform="telegram",
+                external_user_id=str(uid),
+                text=text,
+                display_name=display_name,
+                platform_message_id=str(message.message_id),
+            )
+        except Exception:
+            logger.exception(
+                "Telegram message handling failed",
+                extra={"component": "telegram_bot", "event_type": "telegram.message_failed"},
+            )
+            await message.answer("Не удалось обработать сообщение. Попробуйте ещё раз позже.")
+            return
+        finally:
+            await safe_delete_message(temp_msg)
         await message.answer(result.reply_text)
 
     return dp

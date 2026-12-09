@@ -47,6 +47,15 @@ llm:
     settings = load_settings(config_dir=cfg_dir, require_bot_token=True)
     assert settings.telegram_bot_token == "environment-token"
     assert settings.telegram.allowed_user_ids == [123456789]
+
+    app_yaml = cfg_dir / "app.yaml"
+    app_config = app_yaml.read_text(encoding="utf-8")
+    app_yaml.write_text(
+        app_config.replace("allowed_user_ids: [123456789]", "allowed_user_ids: []"),
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigurationError, match="allowed_user_ids"):
+        load_settings(config_dir=cfg_dir, require_bot_token=True)
     assert settings.app.pending_question_ttl_hours is None
 
 

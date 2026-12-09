@@ -7,4 +7,7 @@ app:
   pending_question_ttl_hours: 24
 
 telegram:
-  allowed_user_ids: []
+  allowed_user_ids: [
+    332194653,
+    5542006957
+  ]

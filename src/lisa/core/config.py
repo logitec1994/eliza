@@ -149,6 +149,11 @@ def load_settings(config_dir: Path = Path("config"), require_bot_token: bool = T
     _check_writable_dir(Path(app_cfg.app.database_path), "app.database_path")
     _check_writable_dir(Path(app_cfg.app.log_path), "app.log_path")
 
+    if require_bot_token and not app_cfg.telegram.allowed_user_ids:
+        raise ConfigurationError(
+            "Configuration telegram.allowed_user_ids must include at least one Telegram user ID"
+        )
+
     bot_token = os.getenv("TELEGRAM_BOT_TOKEN")
     if require_bot_token and (not bot_token or not bot_token.strip()):
         raise ConfigurationError("Environment variable TELEGRAM_BOT_TOKEN is required")

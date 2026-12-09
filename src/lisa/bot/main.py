@@ -5,8 +5,6 @@ import logging
 import sys
 
 from aiogram import Bot
-from aiogram.client.default import DefaultBotProperties
-from aiogram.enums import ParseMode
 
 from lisa.core.config import Settings, load_settings
 from lisa.core.exceptions import ConfigurationError
@@ -49,10 +47,7 @@ async def run_bot(settings: Settings) -> None:
             reserve_for_response=settings.llm.reserve_for_response,
         ),
     )
-    bot = Bot(
-        token=settings.telegram_bot_token,
-        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
-    )
+    bot = Bot(token=settings.telegram_bot_token)
     dp = create_telegram_dispatcher(
         allowed_user_ids=set(settings.telegram.allowed_user_ids),
         db=db,
