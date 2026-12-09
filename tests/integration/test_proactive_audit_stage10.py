@@ -106,6 +106,6 @@ async def test_audit_redaction_proactive_cooldown_and_diagnostics(tmp_path: Path
     assert len(sent_messages) == 2
 
     diag = collect_diagnostics(db, recent_audit_limit=10)
-    assert diag["schema_version"] == 8
+    assert diag["schema_version"] == 9
     assert diag["journal_mode"].lower() == "wal"
     assert len(diag["recent_audit"]) >= 4

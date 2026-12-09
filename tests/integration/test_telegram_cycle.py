@@ -9,7 +9,7 @@ from aiogram.types import Chat, Message, Update, User
 
 from lisa.database.connection import Database
 from lisa.database.migrations import apply_migrations
-from lisa.dialogue.manager import DialogueResult
+from lisa.dialogue.manager import ConfirmationPrompt, DialogueResult
 from lisa.telegram.bot import create_telegram_dispatcher
 
 
@@ -29,6 +29,9 @@ async def test_allowed_telegram_message_reaches_dialogue_and_replies(
                 conversation_id=1,
                 reply_text="Ответ модели",
                 llm_ok=True,
+                confirmation_prompts=(
+                    ConfirmationPrompt(confirmation_id=12, summary="Send message to Alex"),
+                ),
             )
         )
     )
@@ -39,6 +42,7 @@ async def test_allowed_telegram_message_reaches_dialogue_and_replies(
         dialogue=dialogue,
     )
     sent_texts: list[str] = []
+    reply_markups: list[object] = []
     deleted_messages: list[bool] = []
 
     class TemporaryMessage:
@@ -47,6 +51,8 @@ async def test_allowed_telegram_message_reaches_dialogue_and_replies(
 
     async def answer(self: Message, text: str, **kwargs: object) -> TemporaryMessage:
         sent_texts.append(text)
+        if kwargs.get("reply_markup") is not None:
+            reply_markups.append(kwargs["reply_markup"])
         return TemporaryMessage()
 
     monkeypatch.setattr(Message, "answer", answer)
@@ -70,7 +76,12 @@ async def test_allowed_telegram_message_reaches_dialogue_and_replies(
         display_name="Alice",
         platform_message_id="88",
     )
-    assert sent_texts == ["Сейчас проверю...", "Ответ модели"]
+    assert sent_texts == [
+        "Сейчас проверю...",
+        "Ответ модели\n\nПодтверди действие:\n- Send message to Alex",
+    ]
+    assert reply_markups[0].inline_keyboard[0][0].callback_data == "confirm:approve:12"
+    assert reply_markups[0].inline_keyboard[0][1].callback_data == "confirm:reject:12"
     assert deleted_messages == [True]
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from abc import ABC, abstractmethod
 from typing import Any, Literal
 
@@ -62,6 +63,12 @@ class Tool(ABC):
                 "parameters": schema,
             },
         }
+
+    def confirmation_summary(self, arguments: dict[str, Any]) -> str:
+        return (
+            f"{self.description}. Arguments: "
+            f"{json.dumps(arguments, ensure_ascii=False, sort_keys=True)}"
+        )
 
     @abstractmethod
     async def execute(self, arguments: dict[str, Any]) -> Any:

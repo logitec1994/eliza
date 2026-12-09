@@ -128,7 +128,9 @@ async def test_tool_execution_requires_matching_one_time_confirmation(tmp_path: 
     confirmation_manager = ConfirmationManager(db, audit)
     tool = DangerousTool()
     registry = ToolRegistry()
-    registry.register(tool)
+    registry.register(tool, agent_id="sender")
+    other_agent_tool = DangerousTool()
+    registry.register(other_agent_tool, agent_id="other")
     router = ToolRouter(
         registry,
         confirmation_manager=confirmation_manager,
@@ -136,7 +138,9 @@ async def test_tool_execution_requires_matching_one_time_confirmation(tmp_path: 
     )
     args = {"recipient": "Alex", "text": "Hello"}
 
-    pending = await router.call("send_message", args, person_id=person_id)
+    pending = await router.call(
+        "send_message", args, agent_id="sender", person_id=person_id
+    )
     assert pending["error"]["code"] == "CONFIRMATION_REQUIRED"
     confirmation_id = pending["metadata"]["confirmation_id"]
     assert tool.executed == []
@@ -144,6 +148,7 @@ async def test_tool_execution_requires_matching_one_time_confirmation(tmp_path: 
     premature = await router.call(
         "send_message",
         args,
+        agent_id="sender",
         person_id=person_id,
         confirmation_id=confirmation_id,
     )
@@ -153,10 +158,21 @@ async def test_tool_execution_requires_matching_one_time_confirmation(tmp_path: 
         person_id=person_id,
         approve=True,
     )
+    cross_agent = await router.call(
+        "send_message",
+        args,
+        agent_id="other",
+        person_id=person_id,
+        confirmation_id=confirmation_id,
+    )
+    assert cross_agent["error"]["code"] == "CONFIRMATION_INVALID"
+    assert other_agent_tool.executed == []
+
     changed_args = {"recipient": "Alex", "text": "Different message"}
     mismatch = await router.call(
         "send_message",
         changed_args,
+        agent_id="sender",
         person_id=person_id,
         confirmation_id=confirmation_id,
     )
@@ -166,6 +182,7 @@ async def test_tool_execution_requires_matching_one_time_confirmation(tmp_path: 
     done = await router.call(
         "send_message",
         args,
+        agent_id="sender",
         person_id=person_id,
         confirmation_id=confirmation_id,
     )
@@ -175,6 +192,7 @@ async def test_tool_execution_requires_matching_one_time_confirmation(tmp_path: 
     replay = await router.call(
         "send_message",
         args,
+        agent_id="sender",
         person_id=person_id,
         confirmation_id=confirmation_id,
     )
@@ -186,10 +204,11 @@ async def test_tool_execution_requires_matching_one_time_confirmation(tmp_path: 
         forbidden = True
 
     forbidden_tool = ForbiddenTool()
-    registry.register(forbidden_tool)
+    registry.register(forbidden_tool, agent_id="sender")
     forbidden = await router.call(
         "forbidden_tool",
         args,
+        agent_id="sender",
         person_id=person_id,
         confirmation_id=confirmation_id,
     )

@@ -22,6 +22,7 @@ class AppSection(StrictBaseModel):
     conversation_completion_mode: Literal["timeout", "manual"] = "timeout"
     conversation_idle_timeout_minutes: int | None = 30
     pending_question_ttl_hours: int | float | None = 24
+    confirmation_demo_tool_enabled: bool = False
 
     @model_validator(mode="after")
     def validate_semantics(self) -> AppSection:

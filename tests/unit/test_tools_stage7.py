@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from lisa.bot.main import create_tool_registry
 from lisa.database.connection import Database
 from lisa.database.migrations import apply_migrations
 from lisa.dialogue.context_builder import ContextBuilder
@@ -9,6 +10,7 @@ from lisa.dialogue.manager import DialogueManager
 from lisa.llm.base import LLMChatResponse, LLMProvider, TokenUsage
 from lisa.tasks.manager import TaskManager
 from lisa.tools.base import Tool
+from lisa.tools.confirmation_demo import ConfirmationDemoTool
 from lisa.tools.router import ToolRegistry, ToolRouter, UtcTimeTool
 
 
@@ -35,6 +37,7 @@ class SlowReportTool(Tool):
 class ToolCallingLLM(LLMProvider):
     def __init__(self) -> None:
         self.turn = 0
+        self.tools_seen: list[list[dict[str, Any]]] = []
 
     async def chat(
         self,
@@ -45,6 +48,7 @@ class ToolCallingLLM(LLMProvider):
         temperature: float | None = None,
         max_tokens: int | None = None,
     ) -> LLMChatResponse:
+        self.tools_seen.append(tools or [])
         self.turn += 1
         if self.turn == 1:
             return LLMChatResponse(
@@ -83,7 +87,7 @@ async def test_schema_validation_background_routing_and_tool_loop(tmp_path: Path
 
     tm = TaskManager(db)
     registry = ToolRegistry()
-    registry.register(UtcTimeTool())
+    registry.register(UtcTimeTool(), agent_id="assistant")
     registry.register(SlowReportTool())
     router = ToolRouter(registry, task_manager=tm)
 
@@ -99,14 +103,64 @@ async def test_schema_validation_background_routing_and_tool_loop(tmp_path: Path
     assert isinstance(bg["data"]["task_id"], int)
 
     # Full tool_calls loop through DialogueManager
+    llm = ToolCallingLLM()
     dialogue = DialogueManager(
         db=db,
-        llm=ToolCallingLLM(),
+        llm=llm,
         context_builder=ContextBuilder(),
         tool_router=router,
+        agent_id="assistant",
     )
     res = await dialogue.handle_message(
         platform="telegram", external_user_id="777", text="Который час?"
     )
     assert res.llm_ok is True
     assert "Текущее время:" in res.reply_text
+    assert llm.tools_seen[0][0]["function"]["name"] == "get_current_time"
+
+
+class AgentProbeTool(Tool):
+    name = "agent_probe"
+    description = "Returns the owning agent"
+    risk_level = "LOW"
+
+    def __init__(self, owner: str) -> None:
+        self.owner = owner
+
+    async def execute(self, arguments: dict[str, Any]) -> Any:
+        return {"owner": self.owner}
+
+
+def test_confirmation_demo_tool_is_opt_in() -> None:
+    default_registry = create_tool_registry()
+    assert default_registry.get("confirmation_demo") is None
+
+    demo_registry = create_tool_registry(enable_confirmation_demo=True)
+    assert demo_registry.get("confirmation_demo", agent_id="lisa") is not None
+    assert demo_registry.get("confirmation_demo", agent_id="research") is None
+
+
+async def test_confirmation_demo_has_no_external_side_effects() -> None:
+    tool = ConfirmationDemoTool()
+    assert tool.risk_level == "HIGH"
+    result = await tool.execute({"note": "manual test"})
+    assert "no external action" in result["result"].lower()
+
+
+async def test_tool_registry_isolates_tools_by_agent() -> None:
+    registry = ToolRegistry()
+    registry.register(AgentProbeTool("research"), agent_id="research")
+    registry.register(UtcTimeTool(), agent_id="assistant")
+    router = ToolRouter(registry)
+
+    research_schemas = router.openai_schemas(agent_id="research")
+    assert [schema["function"]["name"] for schema in research_schemas] == ["agent_probe"]
+    assert router.openai_schemas(agent_id="assistant")[0]["function"]["name"] == "get_current_time"
+
+    probe = await router.call("agent_probe", agent_id="research")
+    assert probe["ok"] is True
+    assert probe["data"] == {"owner": "research"}
+
+    result = await router.call("get_current_time", agent_id="research")
+    assert result["error"]["code"] == "TOOL_NOT_FOUND"
+    assert result["metadata"]["agent_id"] == "research"

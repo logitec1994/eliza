@@ -1,22 +1,27 @@
 from __future__ import annotations
 
+import json
+import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
-import logging
 from typing import Any
-import json
 
+from lisa.core.config import LLMRolesConfig
 from lisa.database.connection import Database
 from lisa.database.repositories.conversations import ConversationRepository
 from lisa.database.repositories.identity import IdentityRepository
 from lisa.dialogue.context_builder import ContextBuilder
 from lisa.llm.base import LLMError, LLMProvider
+from lisa.llm.router import LLMRouter
 from lisa.tools.router import ToolRouter
 
-from lisa.core.config import LLMRolesConfig
-from lisa.llm.router import LLMRouter
-
 logger = logging.getLogger("lisa.dialogue.manager")
+
+
+@dataclass(frozen=True)
+class ConfirmationPrompt:
+    confirmation_id: int
+    summary: str
 
 
 @dataclass(frozen=True)
@@ -25,6 +30,7 @@ class DialogueResult:
     conversation_id: int
     reply_text: str
     llm_ok: bool
+    confirmation_prompts: tuple[ConfirmationPrompt, ...] = ()
 
 
 class DialogueManager:
@@ -35,14 +41,18 @@ class DialogueManager:
             llm: LLMProvider | LLMRouter,
             context_builder: ContextBuilder,
             tool_router: ToolRouter | None = None,
+            agent_id: str = "lisa",
             max_tool_rounds: int = 3,
             identity_repo: IdentityRepository | None = None,
             conv_repo: ConversationRepository | None = None,
         ) -> None:
+            if not agent_id.strip():
+                raise ValueError("agent_id must be non-empty")
             self._db = db
             self._router = llm if isinstance(llm, LLMRouter) else LLMRouter(llm, LLMRolesConfig())
             self._context_builder = context_builder
             self._tool_router = tool_router
+            self._agent_id = agent_id
             self._max_tool_rounds = max_tool_rounds
             self._identity_repo = identity_repo or IdentityRepository()
             self._conv_repo = conv_repo or ConversationRepository()
@@ -110,8 +120,15 @@ class DialogueManager:
             except LLMError:
                 pass
 
+        tools_schema = (
+            self._tool_router.openai_schemas(agent_id=self._agent_id)
+            if self._tool_router is not None
+            else None
+        )
         try:
-            llm_resp = await self._router.complete_role("deep", prompt_messages)
+            llm_resp = await self._router.complete_role(
+                "deep", prompt_messages, tools=tools_schema or None
+            )
             if llm_resp is None:
                 raise LLMError("ROLE_DISABLED", "Deep role is disabled", retryable=False)
         except LLMError as exc:
@@ -146,11 +163,13 @@ class DialogueManager:
                 llm_ok=False,
             )
 
-        tools_schema = (
-            self._tool_router._registry.openai_schemas() if self._tool_router is not None else None
-        )
         rounds = 0
-        while llm_resp.tool_calls and self._tool_router is not None and rounds < self._max_tool_rounds:
+        confirmation_prompts: list[ConfirmationPrompt] = []
+        while (
+            llm_resp.tool_calls
+            and self._tool_router is not None
+            and rounds < self._max_tool_rounds
+        ):
             rounds += 1
             prompt_messages.append(
                 {
@@ -174,7 +193,19 @@ class DialogueManager:
                 else:
                     parsed_args = {}
 
-                envelope = await self._tool_router.call(fn_name, parsed_args)
+                envelope = await self._tool_router.call(
+                    fn_name,
+                    parsed_args,
+                    agent_id=self._agent_id,
+                    person_id=person.id,
+                )
+                metadata = envelope.get("metadata", {})
+                confirmation_id = metadata.get("confirmation_id")
+                confirmation_summary = metadata.get("confirmation_summary")
+                if isinstance(confirmation_id, int) and isinstance(confirmation_summary, str):
+                    confirmation_prompts.append(
+                        ConfirmationPrompt(confirmation_id, confirmation_summary)
+                    )
                 prompt_messages.append(
                     {
                         "role": "tool",
@@ -205,6 +236,7 @@ class DialogueManager:
             conversation_id=conv.id,
             reply_text=llm_resp.content,
             llm_ok=True,
+            confirmation_prompts=tuple(confirmation_prompts),
         )
 
     async def stream_message(

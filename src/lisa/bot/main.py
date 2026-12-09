@@ -15,7 +15,18 @@ from lisa.dialogue.manager import DialogueManager
 from lisa.llm.openai_compatible import OpenAICompatibleProvider
 from lisa.observability.audit import AuditLogger
 from lisa.observability.logging import configure_logging
+from lisa.security.confirmations import ConfirmationManager
 from lisa.telegram.bot import create_telegram_dispatcher
+from lisa.tools.confirmation_demo import ConfirmationDemoTool
+from lisa.tools.router import ToolRegistry, ToolRouter, UtcTimeTool
+
+
+def create_tool_registry(*, enable_confirmation_demo: bool = False) -> ToolRegistry:
+    registry = ToolRegistry()
+    registry.register(UtcTimeTool(), agent_id="lisa")
+    if enable_confirmation_demo:
+        registry.register(ConfirmationDemoTool(), agent_id="lisa")
+    return registry
 
 
 async def run_bot(settings: Settings) -> None:
@@ -39,6 +50,15 @@ async def run_bot(settings: Settings) -> None:
         api_key=settings.llm_api_key,
         db=db,
     )
+    confirmation_manager = ConfirmationManager(db, audit)
+    tool_registry = create_tool_registry(
+        enable_confirmation_demo=settings.app.confirmation_demo_tool_enabled
+    )
+    tool_router = ToolRouter(
+        tool_registry,
+        confirmation_manager=confirmation_manager,
+        audit_logger=audit,
+    )
     dialogue = DialogueManager(
         db=db,
         llm=llm,
@@ -46,6 +66,7 @@ async def run_bot(settings: Settings) -> None:
             max_context_tokens=settings.llm.max_context_tokens,
             reserve_for_response=settings.llm.reserve_for_response,
         ),
+        tool_router=tool_router,
     )
     bot = Bot(token=settings.telegram_bot_token)
     dp = create_telegram_dispatcher(
@@ -53,6 +74,8 @@ async def run_bot(settings: Settings) -> None:
         db=db,
         llm=llm,
         dialogue=dialogue,
+        confirmation_manager=confirmation_manager,
+        tool_router=tool_router,
     )
     dp.workflow_data.update({"db": db, "audit": audit})
 

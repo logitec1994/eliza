@@ -71,16 +71,21 @@ def validate_arguments(tool: Tool, arguments: dict[str, Any]) -> str | None:
 
 class ToolRegistry:
     def __init__(self) -> None:
-        self._tools: dict[str, Tool] = {}
+        self._tools: dict[str, dict[str, Tool]] = {}
 
-    def register(self, tool: Tool) -> None:
-        self._tools[tool.name] = tool
+    def register(self, tool: Tool, *, agent_id: str = "lisa") -> None:
+        if not agent_id.strip():
+            raise ValueError("agent_id must be non-empty")
+        agent_tools = self._tools.setdefault(agent_id, {})
+        if tool.name in agent_tools:
+            raise ValueError(f"Tool {tool.name!r} is already registered for agent {agent_id!r}")
+        agent_tools[tool.name] = tool
 
-    def get(self, name: str) -> Tool | None:
-        return self._tools.get(name)
+    def get(self, name: str, *, agent_id: str = "lisa") -> Tool | None:
+        return self._tools.get(agent_id, {}).get(name)
 
-    def openai_schemas(self) -> list[dict[str, Any]]:
-        return [tool.to_openai_schema() for tool in self._tools.values()]
+    def openai_schemas(self, *, agent_id: str = "lisa") -> list[dict[str, Any]]:
+        return [tool.to_openai_schema() for tool in self._tools.get(agent_id, {}).values()]
 
 
 class ToolRouter:
@@ -98,11 +103,15 @@ class ToolRouter:
         self._confirmations = confirmation_manager
         self._audit = audit_logger
 
+    def openai_schemas(self, *, agent_id: str = "lisa") -> list[dict[str, Any]]:
+        return self._registry.openai_schemas(agent_id=agent_id)
+
     async def call(
         self,
         tool_name: str,
         arguments: dict[str, Any] | None = None,
         *,
+        agent_id: str = "lisa",
         explicit_user_command: bool = False,
         person_id: int | None = None,
         confirmation_id: int | None = None,
@@ -112,13 +121,18 @@ class ToolRouter:
         started = time.monotonic()
         args = arguments if isinstance(arguments, dict) else {}
 
-        tool = self._registry.get(tool_name)
+        tool = self._registry.get(tool_name, agent_id=agent_id)
         if tool is None:
             return tool_err(
                 "TOOL_NOT_FOUND",
                 f"Unknown tool: {tool_name}",
                 retryable=False,
-                metadata={"tool": tool_name, "call_id": call_id, "duration_ms": 0},
+                metadata={
+                    "agent_id": agent_id,
+                    "tool": tool_name,
+                    "call_id": call_id,
+                    "duration_ms": 0,
+                },
             )
 
         validation_err = validate_arguments(tool, args)
@@ -144,6 +158,7 @@ class ToolRouter:
                 entity_type="tool",
                 entity_id=tool.name,
                 details={
+                    "agent_id": agent_id,
                     "risk_level": tool.risk_level,
                     "reason": decision.reason,
                     "requires_confirmation": decision.requires_confirmation,
@@ -162,6 +177,7 @@ class ToolRouter:
                 confirmation = self._confirmations.consume_approved(
                     confirmation_id=confirmation_id,
                     person_id=person_id,
+                    agent_id=agent_id,
                     action_type=tool.name,
                     payload=args,
                 )
@@ -177,14 +193,17 @@ class ToolRouter:
             elif decision.requires_confirmation:
                 code = "CONFIRMATION_REQUIRED"
                 if person_id is not None and self._confirmations is not None:
+                    summary = f"Agent {agent_id}: {tool.confirmation_summary(args)}"
                     pending_id = self._confirmations.request(
                         person_id=person_id,
                         action_type=tool.name,
                         risk_level=tool.risk_level,
-                        summary=f"Execute tool {tool.name} with the requested arguments",
+                        summary=summary,
+                        agent_id=agent_id,
                         payload=args,
                     )
                     confirmation_metadata["confirmation_id"] = pending_id
+                    confirmation_metadata["confirmation_summary"] = summary
             else:
                 code = "ACTION_FORBIDDEN"
 
@@ -194,6 +213,7 @@ class ToolRouter:
                     decision.reason,
                     retryable=False,
                     metadata={
+                        "agent_id": agent_id,
                         "tool": tool.name,
                         "call_id": call_id,
                         "duration_ms": duration_ms,
@@ -214,7 +234,11 @@ class ToolRouter:
             task, created = self._task_manager.enqueue(
                 task_type=tool.task_type,
                 title=f"Tool: {tool.name}",
-                payload={"tool_name": tool.name, "arguments": args},
+                payload={
+                    "agent_id": agent_id,
+                    "tool_name": tool.name,
+                    "arguments": args,
+                },
                 idempotency_key=idempotency_key,
             )
             duration_ms = int((time.monotonic() - started) * 1000)
@@ -225,6 +249,7 @@ class ToolRouter:
                     "created": created,
                 },
                 metadata={
+                    "agent_id": agent_id,
                     "tool": tool.name,
                     "call_id": call_id,
                     "execution_mode": "background",
@@ -238,6 +263,7 @@ class ToolRouter:
             return tool_ok(
                 result,
                 metadata={
+                    "agent_id": agent_id,
                     "tool": tool.name,
                     "call_id": call_id,
                     "execution_mode": "sync",

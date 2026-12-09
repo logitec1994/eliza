@@ -20,6 +20,7 @@ class ConfirmationDecision:
     action_type: str | None = None
     summary: str | None = None
     payload: dict[str, Any] | None = None
+    agent_id: str = "lisa"
 
 
 class ConfirmationManager:
@@ -45,10 +46,13 @@ class ConfirmationManager:
         action_type: str,
         risk_level: str,
         summary: str,
+        agent_id: str = "lisa",
         payload: dict[str, Any] | None = None,
         task_id: int | None = None,
         now: datetime | None = None,
     ) -> int:
+        if not agent_id.strip():
+            raise ValueError("agent_id must be non-empty")
         if risk_level not in {"LOW", "MEDIUM", "HIGH"}:
             raise ValueError("risk_level must be LOW, MEDIUM, or HIGH")
         if not action_type.strip() or not summary.strip():
@@ -59,8 +63,8 @@ class ConfirmationManager:
             cursor = conn.execute(
                 """INSERT INTO pending_confirmations (
                     person_id, task_id, action_type, risk_level, summary, payload_json,
-                    created_at, expires_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?);""",
+                    created_at, expires_at, agent_id
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);""",
                 (
                     person_id,
                     task_id,
@@ -70,6 +74,7 @@ class ConfirmationManager:
                     json.dumps(payload or {}, ensure_ascii=False, sort_keys=True),
                     created.isoformat(),
                     expires.isoformat(),
+                    agent_id,
                 ),
             )
             confirmation_id = int(cursor.lastrowid)
@@ -79,7 +84,11 @@ class ConfirmationManager:
             entity_type="pending_confirmation",
             entity_id=str(confirmation_id),
             task_id=task_id,
-            details={"action_type": action_type, "risk_level": risk_level},
+            details={
+                "agent_id": agent_id,
+                "action_type": action_type,
+                "risk_level": risk_level,
+            },
         )
         return confirmation_id
 
@@ -109,7 +118,9 @@ class ConfirmationManager:
                        WHERE id = ? AND person_id = ? AND status = 'pending';""",
                     (instant.isoformat(), confirmation_id, person_id),
                 )
-                result = ConfirmationDecision("expired", row["action_type"], row["summary"])
+                result = ConfirmationDecision(
+                    "expired", row["action_type"], row["summary"], agent_id=row["agent_id"]
+                )
             else:
                 conn.execute(
                     """UPDATE pending_confirmations SET status = ?, decided_at = ?
@@ -121,6 +132,7 @@ class ConfirmationManager:
                     row["action_type"],
                     row["summary"],
                     json.loads(row["payload_json"]) if approve else None,
+                    row["agent_id"],
                 )
 
         self._audit.record(
@@ -129,7 +141,7 @@ class ConfirmationManager:
             person_id=person_id,
             entity_type="pending_confirmation",
             entity_id=str(confirmation_id),
-            details={"approved": approve} if result.status in {"approved", "rejected"} else {},
+            details={"agent_id": result.agent_id, "decision": result.status},
         )
         return result
 
@@ -156,13 +168,16 @@ class ConfirmationManager:
                        WHERE id = ? AND person_id = ? AND status = 'pending';""",
                     (instant.isoformat(), confirmation_id, person_id),
                 )
-                result = ConfirmationDecision("cancelled", row["action_type"], row["summary"])
+                result = ConfirmationDecision(
+                    "cancelled", row["action_type"], row["summary"], agent_id=row["agent_id"]
+                )
         self._audit.record(
             action=f"confirmation.{result.status}",
             actor_type="person",
             person_id=person_id,
             entity_type="pending_confirmation",
             entity_id=str(confirmation_id),
+            details={"agent_id": result.agent_id},
         )
         return result
 
@@ -171,6 +186,7 @@ class ConfirmationManager:
         *,
         confirmation_id: int,
         person_id: int,
+        agent_id: str,
         action_type: str,
         payload: dict[str, Any],
     ) -> ConfirmationDecision:
@@ -184,7 +200,8 @@ class ConfirmationManager:
             elif row["status"] != "approved" or row["consumed_at"] is not None:
                 result = ConfirmationDecision("already_decided")
             elif (
-                row["action_type"] != action_type
+                row["agent_id"] != agent_id
+                or row["action_type"] != action_type
                 or json.loads(row["payload_json"]) != payload
             ):
                 result = ConfirmationDecision("action_mismatch")
@@ -197,7 +214,7 @@ class ConfirmationManager:
                     (consumed_at, confirmation_id, person_id),
                 )
                 result = ConfirmationDecision(
-                    "approved", row["action_type"], row["summary"], payload
+                    "approved", row["action_type"], row["summary"], payload, row["agent_id"]
                 )
         action = (
             "confirmation.consumed"
@@ -210,7 +227,11 @@ class ConfirmationManager:
             person_id=person_id,
             entity_type="pending_confirmation",
             entity_id=str(confirmation_id),
-            details={"status": result.status, "action_type": action_type},
+            details={
+                "agent_id": agent_id,
+                "status": result.status,
+                "action_type": action_type,
+            },
         )
         return result
 
