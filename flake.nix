@@ -1,3 +1,4 @@
+
 {
   description = "Lisa — local AI companion development environment";
 
@@ -18,6 +19,7 @@
             uv
             sqlite
             git
+            stdenv.cc.cc.lib
           ];
 
           env = {
@@ -26,9 +28,14 @@
           };
 
           shellHook = ''
+            export LD_LIBRARY_PATH="${pkgs.lib.makeLibraryPath [
+              pkgs.stdenv.cc.cc.lib
+            ]}:''${LD_LIBRARY_PATH:-}"
+
             echo "Lisa dev environment ready (Python $(python --version), uv $(uv --version))"
           '';
         };
       }
     );
 }
+

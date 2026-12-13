@@ -1,0 +1,52 @@
+{
+  "version": "1.0",
+  "description": "База правил для системы триггеров и эффектов Lisa.",
+  "effects": {
+    "Positive_Reinforcement": {
+      "description": "Усиление позитивного эмоционального вектора.",
+      "effect": {"delta": {"Valence": 0.2, "Arousal": 0.2}}
+    },
+    "User_Insult": {
+      "description": "Снижение настроения из-за негативного сообщения.",
+      "effect": {"delta": {"Valence": -1.0}}
+    },
+    "Focus_Shift_Task": {
+      "description": "Переключение фокуса на решение задачи.",
+      "effect": {"parameter": "Focus", "value": "Task_Oriented"}
+    },
+    "Time_Debuff": {
+      "description": "Постепенное снижение энергии и пассивности.",
+      "effect": {"parameter": "Energy", "value": -0.1}
+    },
+    "Positive_Acknowledge": {
+      "description": "Подтверждение выполнения или достижения цели.",
+      "effect": {"delta": {"Valence": 0.4}}
+    }
+  },
+  "rules": [
+    {
+      "trigger_type": "MessageContent",
+      "keywords": ["победа", "закончил", "сделал"],
+      "action": "Positive_Acknowledge",
+      "priority": "medium"
+    },
+    {
+      "trigger_type": "MessageContent",
+      "keywords": ["ужасный", "плохо", "не могу"],
+      "action": "User_Insult",
+      "priority": "high"
+    },
+    {
+      "trigger_type": "SystemTime",
+      "time_segment": "Deep_Night",
+      "action": "Time_Debuff",
+      "priority": "low"
+    },
+    {
+      "trigger_type": "MessageContent",
+      "keywords": ["помоги с кодом", "как написать"],
+      "action": "Focus_Shift_Task",
+      "priority": "medium"
+    }
+  ]
+}
