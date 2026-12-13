@@ -1,7 +1,6 @@
 
-import asyncio
-from pathlib import Path
-from typing import Any
+from src.lisa.context.context_builder import ContextBuilder
+from src.lisa.infrastructure.time_provider import TimeProvider
 
 import yaml
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -57,11 +56,14 @@ async def run_console() -> None:
     main_prompt = load_prompt("main_agent.txt")
     energy_prompt = load_prompt("energy_agent.txt")
 
-    async with LLMClient(
-        base_url=settings.llm_base_url,
-        api_key=settings.llm_api_key,
-        model=settings.llm_model,
-    ) as llm_client:
+        time_provider = TimeProvider()
+        context_builder = ContextBuilder(time_provider)
+        
+        async with LLMClient(
+            base_url=settings.llm_base_url,
+            api_key=settings.llm_api_key,
+            model=settings.llm_model,
+        ) as llm_client:
 
         emotion_agent = EmotionAgent(
             llm_client=llm_client,
@@ -71,6 +73,7 @@ async def run_console() -> None:
         main_agent = MainAgent(
             llm_client=llm_client,
             system_prompt=main_prompt,
+            context_builder=context_builder
         )
 
         energy_agent = EnergyAgent(
