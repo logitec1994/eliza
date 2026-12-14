@@ -2,9 +2,10 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Any
 import time
 import requests # Добавлена библиотека для HTTP-запросов
+import json # ИСПРАВЛЕНО: Импорт json
 from .scheduler import Scheduler # Относительный импорт
 from .rule_engine import RuleEngine # Относительный импорт
-from .models import Message, StateManager, EMOTION_DICTIONARY, PROFILE_CONFIG # ИСПРАВЛЕНО: Импорт справочников
+from .models import Message, StateManager, EMOTION_DICTIONARY, PROFILE_CONFIG, TASKS_FILE # ИСПРАВЛЕНО: Импорт TASKS_FILE
 
 # --- 1. Data Models (Based on BEHAVIORAL_PROFILES.md and ts.txt) ---
 

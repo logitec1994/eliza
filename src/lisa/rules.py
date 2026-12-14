@@ -1,5 +1,6 @@
 from typing import Callable, List, Dict, Any
 from .models import Message, StateManager
+import time # ИСПРАВЛЕНО: Импорт time
 
 # КОНФИГУРАЦИЯ: Время в секундах (3 часа = 3 * 60 * 60 = 10800 секунд)
 BOREDOM_THRESHOLD_SECONDS = 10800 
