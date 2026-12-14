@@ -9,6 +9,22 @@ def load_yaml_data(path: str) -> Dict[str, Any]:
     with open(path, 'r', encoding='utf-8') as f:
         return yaml.safe_load(f)
 
+def load_identity(path: str) -> Dict[str, Any]:
+    """Loads the identity data from a YAML file."""
+    try:
+        return load_yaml_data(path)
+    except FileNotFoundError:
+        print(f"Error: Identity file not found at {path}")
+        return {}
+
+def load_personality(path: str) -> Dict[str, Any]:
+    """Loads the personality data from a YAML file."""
+    try:
+        return load_yaml_data(path)
+    except FileNotFoundError:
+        print(f"Error: Personality file not found at {path}")
+        return {}
+
 class ContextBuilder:
     """
     Сборщик контекста (Слой 1).
@@ -26,12 +42,8 @@ class ContextBuilder:
         identity_path = Path("src/lisa/data/identity.yaml")
         personality_path = Path("src/lisa/data/personality.yaml")
 
-        try:
-            identity_data = load_yaml_data(str(identity_path))
-            personality_data = load_yaml_data(str(personality_path))
-        except Exception as e:
-            print(f"Error loading identity/personality data: {e}")
-            return {}
+        identity_data = load_identity(str(identity_path))
+        personality_data = load_personality(str(personality_path))
 
         # 2. Load Current Dynamic State
         # NOTE: Assuming load_emotion_state and load_energy_state now return the defined structures
