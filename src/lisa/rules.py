@@ -54,7 +54,7 @@ def effect_classify_message(state_manager: StateManager, message: Message):
     if "беда" in message.content.lower():
         message.status = "urgent"
     elif "погода" in message.content.lower():
-        message.status = "can_wait"
+        message.status = "can_wait" # ИСПРАВЛЕНО: Убеждаемся, что статус устанавливается
     elif "как дела" in message.content.lower():
         message.status = "standard"
     else:

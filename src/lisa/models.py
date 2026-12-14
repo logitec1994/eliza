@@ -134,7 +134,9 @@ class StateManager:
                     self._state = LisaState(**data)
                     print(f"[State] State loaded successfully from {STATE_FILE}.")
             except Exception as e:
-                print(f"[State] Error loading state: {e}. Using default state.")
+                print(f"[State] Error loading state: {e}. Resetting to default state.")
+                # НОВОЕ: При ошибке загрузки, явно сбрасываем состояние к дефоlтному
+                self._state = LisaState() 
         else:
             print(f"[State] No state file found. Using default state.")
 
