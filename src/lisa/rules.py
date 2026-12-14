@@ -1,6 +1,8 @@
 from typing import List, Dict, Any, Callable
 from .models import Message, StateManager
 import time # Импорт time для проверки времени
+import json # НОВОЕ: Импорт json
+import os # НОВОЕ: Импорт os
 
 # КОНФИГУРАЦИЯ: Время в секундах (3 часа = 3 * 60 * 60 = 10800 секунд)
 BOREDOM_THRESHOLD_SECONDS = 10800 
@@ -8,6 +10,26 @@ BOREDOM_THRESHOLD_SECONDS = 10800
 # Определяем типы для удобства
 Condition = Callable[[Message, Any], bool] # Теперь условие принимает Memory
 Effect = Callable[[StateManager, Message], None]
+
+# НОВОЕ: Путь к файлу конфигурации
+CLASSIFICATION_CONFIG_PATH = "config/message_classification.json"
+
+def load_classification_rules() -> List[Dict[str, Any]]:
+    """Загружает правила классификации из JSON файла."""
+    if not os.path.exists(CLASSIFICATION_CONFIG_PATH):
+        print(f"[RuleEngine] WARNING: Classification config not found at {CLASSIFICATION_CONFIG_PATH}. Using default rules.")
+        return []
+    try:
+        with open(CLASSIFICATION_CONFIG_PATH, 'r', encoding='utf-8') as f:
+            config = json.load(f)
+            return config.get("rules", [])
+    except Exception as e:
+        print(f"[RuleEngine] ERROR loading classification rules: {e}")
+        return []
+
+# Глобальная переменная для хранения загруженных правил
+CLASSIFICATION_RULES = load_classification_rules()
+
 
 def condition_insult(message: Message, memory: Any) -> bool:
     """Проверяет, содержит ли сообщение оскорбления."""
@@ -45,21 +67,24 @@ def condition_classify_message(message: Message, memory: Any) -> bool:
 
 def effect_classify_message(state_manager: StateManager, message: Message):
     """
-    Использует LLM для присвоения статуса сообщению.
+    Использует загруженные правила для присвоения статуса сообщению.
     """
-    # В реальном проекте здесь будет вызов LLM для классификации.
-    # Для прототипа мы имитируем классификацию.
+    # Имитация: в реальном проекте здесь будет вызов LLM для классификации.
     
-    # Имитация: если сообщение содержит "беда", оно urgent.
-    if "беда" in message.content.lower():
-        message.status = "urgent"
-    elif "погода" in message.content.lower():
-        message.status = "can_wait"
-    elif "как дела" in message.content.lower():
-        message.status = "standard"
-    else:
-        message.status = "standard"
+    # Использование загруженных правил
+    found_status = "standard" # Дефолтный статус
     
+    for rule in CLASSIFICATION_RULES:
+        keywords = rule.get("keywords", [])
+        for keyword in keywords:
+            if keyword in message.content.lower():
+                found_status = rule["status"]
+                print(f"[RuleEngine] Rule triggered: {rule.get('description', 'N/A')}")
+                break
+        if found_status != "standard":
+            break
+            
+    message.status = found_status
     print(f"[RuleEngine] Message classified as: {message.status}")
 
 # Список всех правил. Каждый элемент - это кортеж (имя, условие, эффект).
