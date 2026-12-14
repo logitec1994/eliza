@@ -172,21 +172,40 @@ class Orchestrator:
         current_state = self.state_manager.get_state()
         print(f"[Orchestrator] Current State: {current_state.emotion}, {current_state.tone}")
 
-        # 2. Генерация ответа через Агента
+        # 2. Проверка режима отдыха (NEW LOGIC)
+        if current_state.focus_modifier in ["Resting", "Sleeping"]:
+            # Если Lisa спит, мы возвращаем заглушку и не вызываем LLM
+            placeholder_response = "Шшш... Я сплю. Поговорим, когда я проснусь."
+            print(f"[Orchestrator] Lisa is resting. Returning placeholder.")
+            
+            # Сохраняем сообщение пользователя, чтобы Lisa "увидела" его при пробуждении
+            user_msg = Message(sender="User", content=user_message)
+            self.memory.save_message(user_msg)
+            
+            # Сохраняем ответ-заглушку
+            lisa_msg = Message(sender="Lisa", content=placeholder_response)
+            self.memory.save_message(lisa_msg)
+            
+            print(f"LISA: {placeholder_response}")
+            self.state_manager.save_state()
+            print(f"==================================================")
+            return
+
+        # 3. Генерация ответа через Агента (только если Lisa активна)
         response = self.agent.generate_response(user_message)
         
-        # 3. Сохранение сообщения пользователя
+        # 4. Сохранение сообщения пользователя
         user_msg = Message(sender="User", content=user_message)
         self.memory.save_message(user_msg)
 
-        # 4. Сохранение ответа Lisa
+        # 5. Сохранение ответа Lisa
         lisa_msg = Message(sender="Lisa", content=response)
         self.memory.save_message(lisa_msg)
 
-        # 5. Обработка правил (ДЕЛИГИРОВАНИЕ RuleEngine)
+        # 6. Обработка правил (ДЕЛИГИРОВАНИЕ RuleEngine)
         self.rule_engine.process_message(user_msg, self.memory) # ИСПРАВЛЕНО: Передаем Memory
 
-        # 6. Вывод результата
+        # 7. Вывод результата
         print(f"LISA: {response}")
         self.state_manager.save_state()
         print(f"==================================================")
