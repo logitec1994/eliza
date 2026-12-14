@@ -217,6 +217,15 @@ class Orchestrator:
         proactive_message = self.scheduler.check_for_proactivity()
         
         if proactive_message:
+            # --- НОВАЯ ЛОГИКА ВЫВОДА ---
+            # Вычисляем время, когда это сообщение должно быть доставлено (текущее + 5 минут)
+            delay_seconds = 5 * 60
+            future_time = time.time() + delay_seconds
+            future_time_str = time.strftime("%H:%M:%S", time.localtime(future_time))
+            
+            # Формируем заголовок с временем
+            proactive_header = f"LISA (Proactive at {future_time_str}): "
+            
             print(f"\n[Orchestrator] --- PROACTIVE TRIGGER DETECTED ---")
             # Обрабатываем проактивное сообщение как обычный диалог
             proactive_msg = Message(sender="System", content=proactive_message)
@@ -228,7 +237,7 @@ class Orchestrator:
             # Сохраняем и выводим
             lisa_msg = Message(sender="Lisa", content=response)
             self.memory.save_message(lisa_msg)
-            print(f"LISA (Proactive): {response}")
+            print(f"{proactive_header}{response}")
             self.state_manager.save_state()
             print(f"==================================================")
 
