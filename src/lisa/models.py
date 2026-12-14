@@ -69,12 +69,17 @@ class LisaState:
     focus_modifier: str = "None"
     
     def get_vector(self) -> Dict[str, float]:
-        """Возвращает вектор состояния для LLM."""
-        # В реальной системе здесь была бы сложная логика преобразования
+        """
+        Возвращает вектор состояния для LLM, включая координаты эмоции.
+        """
+        emotion_data = EMOTION_DICTIONARY.get(self.emotion, {"coords": (0.0, 0.0)})
+        x, y = emotion_data["coords"]
+        
         return {
-            "Emotion_X": 0.0, "Emotion_Y": 0.0,
+            "Emotion_X": x, 
+            "Emotion_Y": y,
             "Energy": self.energy,
-            "Tone_Score": 0.0
+            "Tone_Score": 0.0 # В будущем можно добавить скоринг тона
         }
 
 @dataclass
