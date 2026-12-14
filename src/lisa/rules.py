@@ -1,11 +1,14 @@
 from typing import Callable, List, Dict, Any
 from .models import Message, StateManager
 
+# КОНФИГУРАЦИЯ: Время в секундах (3 часа = 3 * 60 * 60 = 10800 секунд)
+BOREDOM_THRESHOLD_SECONDS = 10800 
+
 # Определяем типы для удобства
-Condition = Callable[[Message], bool]
+Condition = Callable[[Message, Any], bool] # Теперь условие принимает Memory
 Effect = Callable[[StateManager], None]
 
-def condition_insult(message: Message) -> bool:
+def condition_insult(message: Message, memory: Any) -> bool:
     """Проверяет, содержит ли сообщение оскорбления."""
     return "грубишь" in message.content.lower() or "плохо" in message.content.lower()
 
@@ -13,7 +16,7 @@ def effect_insult(state_manager: StateManager):
     """Применяет эффект: Lisa злится."""
     state_manager.apply_trigger("User_Insult", intensity=1.0)
 
-def condition_positive(message: Message) -> bool:
+def condition_positive(message: Message, memory: Any) -> bool:
     """Проверяет, содержит ли сообщение положительный отзыв."""
     return "отлично" in message.content.lower() or "радостно" in message.content.lower()
 
@@ -21,8 +24,19 @@ def effect_positive(state_manager: StateManager):
     """Применяет эффект: Lisa радуется и заряжается энергией."""
     state_manager.apply_trigger("Positive_Feedback", intensity=1.0)
 
+def condition_boredom(message: Message, memory: Any) -> bool:
+    """
+    Проверяет, прошло ли достаточно времени с последнего сообщения пользователя.
+    """
+    time_since_last_user_message = time.time() - memory._last_user_message_timestamp
+    return time_since_last_user_message >= BOREDOM_THRESHOLD_SECONDS
+
+def effect_boredom(state_manager: StateManager):
+    """Применяет эффект: Lisa становится скучающей."""
+    state_manager.apply_trigger("Boredom_Trigger", intensity=1.0)
+
 # Список всех правил. Каждый элемент - это кортеж (имя, условие, эффект).
-# Эффект принимает StateManager в качестве аргумента.
+# Условие теперь принимает Memory.
 RULES: List[Dict[str, Any]] = [
     {
         "name": "User_Insult_Rule",
@@ -33,5 +47,10 @@ RULES: List[Dict[str, Any]] = [
         "name": "Positive_Feedback_Rule",
         "condition": condition_positive,
         "effect": effect_positive
+    },
+    {
+        "name": "Boredom_Rule",
+        "condition": condition_boredom,
+        "effect": effect_boredom
     }
 ]

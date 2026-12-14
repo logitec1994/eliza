@@ -21,13 +21,19 @@ class Memory:
     def __init__(self):
         self._history: List[Message] = []
         self._tasks: List[str] = []
+        self._last_user_message_timestamp: float = 0.0 # НОВОЕ: Отслеживание времени
         print("[Memory] Initialized database connection (simulated).")
+        self.load_history()
+        self.load_tasks()
 
     def save_message(self, message: Message):
         """Сохраняет сообщение в историю."""
         self._history.append(message)
-        # В реальном проекте: INSERT INTO messages...
-        pass
+        self.save_history()
+        
+        # НОВОЕ: Обновление времени последнего сообщения пользователя
+        if message.sender == "User":
+            self._last_user_message_timestamp = message.timestamp
 
     def load_history(self, limit: int = 5) -> List[Message]:
         """Загружает последние N сообщений."""
@@ -36,6 +42,15 @@ class Memory:
     def load_tasks(self) -> List[str]:
         """Загружает активные задачи."""
         return self._tasks
+
+    def save_tasks(self):
+        """Сохраняет активные задачи."""
+        try:
+            with open(TASKS_FILE, 'w', encoding='utf-8') as f:
+                json.dump(self._tasks, f, indent=4)
+            print(f"[Memory] Tasks saved successfully to {TASKS_FILE}.")
+        except Exception as e:
+            print(f"[Memory] Error saving tasks: {e}")
 
 # --- 4. Agent (The Voice / LLM Wrapper) ---
 
@@ -158,7 +173,7 @@ class Orchestrator:
         self.memory.save_message(lisa_msg)
 
         # 5. Обработка правил (ДЕЛИГИРОВАНИЕ RuleEngine)
-        self.rule_engine.process_message(user_msg)
+        self.rule_engine.process_message(user_msg, self.memory) # ИСПРАВЛЕНО: Передаем Memory
 
         # 6. Вывод результата
         print(f"LISA: {response}")
@@ -200,7 +215,7 @@ def main():
     scheduler = Scheduler(state_manager)
     
     # Инициализация Движка Правил
-    rule_engine = RuleEngine(state_manager)
+    rule_engine = RuleEngine(state_manager, memory) # ИСПРАВЛЕНО: Передаем Memory
     
     # Инициализация Оркестратора
     orchestrator = Orchestrator(state_manager, memory, agent, scheduler, rule_engine)
