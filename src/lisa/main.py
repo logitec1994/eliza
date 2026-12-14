@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from typing import Dict, List, Any
 import time
+import requests # Добавлена библиотека для HTTP-запросов
 from .scheduler import Scheduler # ИСПРАВЛЕН: Относительный импорт
 
 # --- 1. Data Models (Based on BEHAVIORAL_PROFILES.md and ts.txt) ---
@@ -123,40 +124,56 @@ class Memory:
 
 class Agent:
     """Интерфейс к LLM. Формирует промпт и генерирует ответ."""
-    def __init__(self, state_manager: StateManager, memory: Memory):
+    def __init__(self, state_manager: StateManager, memory: Memory, base_url: str = "http://127.0.0.1:8081/"):
         self.state_manager = state_manager
         self.memory = memory
-        print("[Agent] Initialized LLM Agent.")
+        self.base_url = base_url
+        print(f"[Agent] Initialized LLM Agent. Base URL: {self.base_url}")
 
     def generate_response(self, user_input: str) -> str:
         """
-        Формирует контекст и имитирует генерацию ответа LLM.
+        Формирует контекст и вызывает локальную LLM.
         """
         current_state = self.state_manager.get_state()
         history = self.memory.load_history(limit=3)
         
         # Формирование контекста (Prompt Engineering)
-        context = f"""
-        --- CONTEXT ---
-        Current State: {current_state.emotion} ({current_state.tone}) | Energy: {current_state.energy:.2f}
-        Focus: {current_state.focus}
-        --- HISTORY ---
+        # Мы используем системный промпт, чтобы модель понимала свою роль
+        system_prompt = f"""
+        Ты — Lisa, продвинутый ИИ-ассистент. Твоя цель — вести диалог, 
+        сохраняя внутреннее состояние. Твои текущие параметры:
+        - Эмоция: {current_state.emotion}
+        - Тон: {current_state.tone}
+        - Энергия: {current_state.energy:.2f}
+        - Фокус: {current_state.focus}
+        
+        Основываясь на этих параметрах и истории, ответь на запрос пользователя.
         """
+        
+        context = f"{system_prompt}\n\n--- HISTORY ---\n"
         for msg in history:
             context += f"[{msg.sender}]: {msg.content}\n"
         
         context += f"--- USER INPUT ---\n{user_input}"
         
-        # Имитация вызова LLM
-        print(f"\n[Agent] Generating response based on context...")
-        
-        # Простая логика имитации ответа на основе состояния
-        if current_state.emotion == "Angry":
-            return f"Я не могу на это ответить, ты меня сильно разозлил. Пожалуйста, будь вежливее."
-        elif current_state.emotion == "Happy":
-            return f"Это замечательно! Я очень рад, что ты это сказал. Давай продолжим!"
-        else:
-            return f"Я обработал твой запрос. Мое текущее состояние: {current_state.emotion}. Как я могу помочь?"
+        # Вызов локальной LLM
+        try:
+            response = requests.post(
+                self.base_url,
+                json={"prompt": context, "stream": False} # Предполагаем, что API принимает prompt и возвращает ответ
+            )
+            response.raise_for_status() # Проверка на ошибки HTTP
+            
+            # Предполагаем, что ответ LLM находится в поле 'choices' или 'text'
+            # Это может потребовать настройки в зависимости от вашего API
+            llm_response = response.json().get("choices", [{}])[0].get("text", "Извините, я не смог получить ответ от модели.")
+            return llm_response
+            
+        except requests.exceptions.ConnectionError:
+            return "Ошибка подключения к LLM. Убедитесь, что llama.cpp запущен на http://127.0.0.1:8081/"
+        except requests.exceptions.RequestException as e:
+            return f"Произошла ошибка при запросе к LLM: {e}"
+
 
 # --- 5. Orchestrator (The Traffic Cop) ---
 
@@ -207,7 +224,8 @@ def main():
     # Инициализация компонентов (Dependency Injection)
     state_manager = StateManager()
     memory = Memory()
-    agent = Agent(state_manager, memory)
+    # Передаем base_url в Agent
+    agent = Agent(state_manager, memory, base_url="http://127.0.0.1:8081/")
     
     # Инициализация планировщика
     scheduler = Scheduler(state_manager)
