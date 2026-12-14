@@ -53,6 +53,16 @@ class Memory:
         except Exception as e:
             print(f"[Memory] Error saving tasks: {e}")
 
+    def save_history(self):
+        """Сохраняет историю в файл."""
+        try:
+            history_dicts = [msg.to_dict() for msg in self._history]
+            with open(HISTORY_FILE, 'w', encoding='utf-8') as f:
+                json.dump(history_dicts, f, indent=4)
+            print(f"[Memory] History saved successfully to {HISTORY_FILE}.")
+        except Exception as e:
+            print(f"[Memory] Error saving history: {e}")
+
 # --- 4. Agent (The Voice / LLM Wrapper) ---
 
 class Agent:
