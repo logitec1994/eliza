@@ -178,70 +178,13 @@ class StateManager:
             self._state.emotion = "Bored"
             self._state.tone = "Passive"
             print("[State] Rule Applied: Lisa is now Bored.")
+        elif trigger_type == "Rest_Trigger":
+            # НОВОЕ: Триггер для перехода в режим отдыха
+            self._state.focus = "Resting"
+            self._state.focus_modifier = "Sleeping"
+            self._state.energy = 0.1
+            self._state.emotion = "Tired"
+            self._state.tone = "Subdued"
+            print("[State] Rule Applied: Lisa is now Resting/Sleeping.")
         else:
             print(f"[State] Rule Engine: No specific rule found for {trigger_type}.")
-
-class Memory:
-    """Управляет историей и задачами (имитация SQLite)."""
-    def __init__(self):
-        self._history: List[Message] = []
-        self._tasks: List[str] = []
-        self._last_user_message_timestamp: float = 0.0 # НОВОЕ: Отслеживание времени
-        print("[Memory] Initialized database connection (simulated).")
-        self.load_history()
-        self.load_tasks()
-
-    def load_history(self):
-        """Загружает историю из файла."""
-        if os.path.exists(HISTORY_FILE):
-            try:
-                with open(HISTORY_FILE, 'r', encoding='utf-8') as f:
-                    data = json.load(f)
-                    self._history = [Message.from_dict(item) for item in data]
-                    print(f"[Memory] History loaded successfully from {HISTORY_FILE}.")
-            except Exception as e:
-                print(f"[Memory] Error loading history: {e}. Starting with empty history.")
-        else:
-            print(f"[Memory] No history file found. Starting with empty history.")
-
-    def save_history(self):
-        """Сохраняет историю в файл."""
-        try:
-            history_dicts = [msg.to_dict() for msg in self._history]
-            with open(HISTORY_FILE, 'w', encoding='utf-8') as f:
-                json.dump(history_dicts, f, indent=4)
-            print(f"[Memory] History saved successfully to {HISTORY_FILE}.")
-        except Exception as e:
-            print(f"[Memory] Error saving history: {e}")
-
-    def save_message(self, message: Message):
-        """Сохраняет сообщение в историю."""
-        self._history.append(message)
-        self.save_history()
-        
-        # НОВОЕ: Обновление времени последнего сообщения пользователя
-        if message.sender == "User":
-            self._last_user_message_timestamp = message.timestamp
-
-    def load_history(self, limit: int = 5) -> List[Message]:
-        """Загружает последние N сообщений."""
-        return self._history[-limit:]
-
-    def load_tasks(self) -> List[str]:
-        """Загружает активные задачи."""
-        if os.path.exists(TASKS_FILE):
-            try:
-                with open(TASKS_FILE, 'r', encoding='utf-8') as f:
-                    return json.load(f)
-            except Exception as e:
-                print(f"[Memory] Error loading tasks: {e}. Starting with empty tasks.")
-        return []
-
-    def save_tasks(self):
-        """Сохраняет активные задачи."""
-        try:
-            with open(TASKS_FILE, 'w', encoding='utf-8') as f:
-                json.dump(self._tasks, f, indent=4)
-            print(f"[Memory] Tasks saved successfully to {TASKS_FILE}.")
-        except Exception as e:
-            print(f"[Memory] Error saving tasks: {e}")
