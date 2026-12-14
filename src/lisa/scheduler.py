@@ -1,5 +1,6 @@
 import time
 from typing import Callable, Dict, Any
+from .models import StateManager # ИСПРАВЛЕН: Импорт из нового модуля
 
 class Scheduler:
     """

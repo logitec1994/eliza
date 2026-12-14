@@ -1,5 +1,5 @@
 from typing import Callable, List, Dict, Any
-from .main import Message, StateManager # ИСПРАВЛЕН: Относительный импорт
+from .models import Message, StateManager # ИСПРАВЛЕН: Импорт из нового модуля
 
 # Определяем тип для функции-условия и функции-эффекта
 Condition = Callable[[Message], bool]
