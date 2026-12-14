@@ -2,7 +2,8 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Any
 import time
 import requests # Добавлена библиотека для HTTP-запросов
-from .scheduler import Scheduler # ИСПРАВЛЕН: Относительный импорт
+from .scheduler import Scheduler # Относительный импорт
+from .rule_engine import RuleEngine # ИСПРАВЛЕН: Импорт RuleEngine
 
 # --- 1. Data Models (Based on BEHAVIORAL_PROFILES.md and ts.txt) ---
 
@@ -187,11 +188,12 @@ class Agent:
 
 class Orchestrator:
     """Центральный управляющий поток системы."""
-    def __init__(self, state_manager: StateManager, memory: Memory, agent: Agent, scheduler: Scheduler):
+    def __init__(self, state_manager: StateManager, memory: Memory, agent: Agent, scheduler: Scheduler, rule_engine: RuleEngine):
         self.state_manager = state_manager
         self.memory = memory
         self.agent = agent
         self.scheduler = scheduler
+        self.rule_engine = rule_engine # Добавлен RuleEngine
         print("[Orchestrator] System fully initialized and ready.")
 
     def handle_input(self, user_message: str):
@@ -214,11 +216,8 @@ class Orchestrator:
         lisa_msg = Message(sender="Lisa", content=response)
         self.memory.save_message(lisa_msg)
 
-        # 5. Проверка триггеров (Теперь делегируем StateManager)
-        if "грубишь" in user_message.lower() or "плохо" in user_message.lower():
-            self.state_manager.apply_trigger("User_Insult", intensity=1.0)
-        elif "отлично" in user_message.lower() or "радостно" in user_message.lower():
-            self.state_manager.apply_trigger("Positive_Feedback", intensity=1.0)
+        # 5. Обработка правил (ДЕЛИГИРОВАНИЕ RuleEngine)
+        self.rule_engine.process_message(user_msg)
 
         # 6. Вывод результата
         print(f"LISA: {response}")
@@ -232,14 +231,16 @@ def main():
     # Инициализация компонентов (Dependency Injection)
     state_manager = StateManager()
     memory = Memory()
-    # Передаем base_url в Agent
     agent = Agent(state_manager, memory, base_url="http://127.0.0.1:8081/v1/chat/completions")
     
     # Инициализация планировщика
     scheduler = Scheduler(state_manager)
     
+    # Инициализация Движка Правил
+    rule_engine = RuleEngine(state_manager)
+    
     # Инициализация Оркестратора
-    orchestrator = Orchestrator(state_manager, memory, agent, scheduler)
+    orchestrator = Orchestrator(state_manager, memory, agent, scheduler, rule_engine)
 
     # --- Тестовый цикл работы ---
     
