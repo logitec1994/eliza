@@ -36,6 +36,32 @@ def effect_boredom(state_manager: StateManager, message: Message):
     """Применяет эффект: Lisa становится скучающей."""
     state_manager.apply_trigger("Boredom_Trigger", intensity=1.0)
 
+def condition_classify_message(message: Message, memory: Any) -> bool:
+    """
+    Проверяет, нужно ли использовать LLM для классификации сообщения.
+    """
+    # Мы запускаем классификацию для всех сообщений, чтобы определить статус
+    return True
+
+def effect_classify_message(state_manager: StateManager, message: Message):
+    """
+    Использует LLM для присвоения статуса сообщению.
+    """
+    # В реальном проекте здесь будет вызов LLM для классификации.
+    # Для прототипа мы имитируем классификацию.
+    
+    # Имитация: если сообщение содержит "беда", оно urgent.
+    if "беда" in message.content.lower():
+        message.status = "urgent"
+    elif "погода" in message.content.lower():
+        message.status = "can_wait"
+    elif "как дела" in message.content.lower():
+        message.status = "standard"
+    else:
+        message.status = "standard"
+    
+    print(f"[RuleEngine] Message classified as: {message.status}")
+
 # Список всех правил. Каждый элемент - это кортеж (имя, условие, эффект).
 # Условие теперь принимает Memory.
 RULES: List[Dict[str, Any]] = [
@@ -53,5 +79,10 @@ RULES: List[Dict[str, Any]] = [
         "name": "Boredom_Rule",
         "condition": condition_boredom,
         "effect": effect_boredom
+    },
+    {
+        "name": "Message_Classification_Rule",
+        "condition": condition_classify_message,
+        "effect": effect_classify_message
     }
 ]
