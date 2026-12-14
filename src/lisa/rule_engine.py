@@ -1,4 +1,4 @@
-from typing import List, Dict, Any, Callable # Добавлен Callable
+from typing import List, Dict, Any, Callable
 from .models import Message, StateManager
 from .rules import RULES # Импортируем правила из нового файла
 
@@ -41,7 +41,8 @@ class RuleEngine:
         print(f"[RuleEngine] Checking {len(self.rules)} rules for message from {message.sender}...")
         
         for rule in self.rules:
-            if rule.check(message):
+            # ИСПРАВЛЕНО: Вызываем функцию condition напрямую, так как метода check нет
+            if rule.condition(message):
                 print(f"[RuleEngine] Rule triggered: {rule.name}")
                 # Передаем StateManager в эффект, чтобы он мог изменить состояние
                 rule.effect(self.state_manager)
