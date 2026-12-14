@@ -1,5 +1,204 @@
+from dataclasses import dataclass, field
+from typing import Dict, List, Any
+import time
+
+# --- 1. Data Models (Based on BEHAVIORAL_PROFILES.md and ts.txt) ---
+
+@dataclass
+class LisaState:
+    """Текущее динамическое состояние Lisa."""
+    emotion: str = "Neutral"
+    energy: float = 0.0  # 0.0 to 1.0
+    tone: str = "Neutral"
+    focus: str = "General"
+    focus_modifier: str = "None"
+    
+    def get_vector(self) -> Dict[str, float]:
+        """Возвращает вектор состояния для LLM."""
+        # В реальной системе здесь была бы сложная логика преобразования
+        return {
+            "Emotion_X": 0.0, "Emotion_Y": 0.0,
+            "Energy": self.energy,
+            "Tone_Score": 0.0
+        }
+
+@dataclass
+class Message:
+    """Структура сообщения в истории."""
+    sender: str
+    content: str
+    timestamp: float = field(default_factory=time.time)
+
+# --- 2. State Manager (The Soul) ---
+
+class StateManager:
+    """Управляет текущим состоянием Lisa и применяет триггеры."""
+    def __init__(self):
+        # Инициализация базового состояния (Например, "Глубокая Ночь")
+        self._state = LisaState(
+            emotion="Tired", 
+            energy=0.2, 
+            tone="Subdued", 
+            focus="General", 
+            focus_modifier="Resting"
+        )
+        print(f"[State] Initialized state: {self._state.emotion}")
+
+    def get_state(self) -> LisaState:
+        """Возвращает текущее состояние."""
+        return self._state
+
+    def apply_trigger(self, trigger_type: str, intensity: float = 1.0):
+        """
+        Применяет триггер к состоянию. 
+        В MVP это имитация логики из BEHAVIORAL_PROFILES.md.
+        """
+        print(f"\n[State] --- TRIGGER DETECTED: {trigger_type} (Intensity: {intensity}) ---")
+        
+        # Простая имитация логики:
+        if trigger_type == "User_Insult":
+            self._state.emotion = "Angry"
+            self._state.tone = "Hostile"
+            print("[State] Lisa is now Angry.")
+        elif trigger_type == "Positive_Feedback":
+            self._state.emotion = "Happy"
+            self._state.energy = min(1.0, self._state.energy + 0.1 * intensity)
+            print("[State] Lisa is now Happy and energized.")
+        else:
+            print(f"[State] Trigger {trigger_type} applied, but no specific change defined.")
+
+    def save_state(self):
+        """Сохранение состояния в БД (имитация)."""
+        # В реальном проекте: self._state.to_db()
+        pass
+
+# --- 3. Memory (The Persistence) ---
+
+class Memory:
+    """Управляет историей и задачами (имитация SQLite)."""
+    def __init__(self):
+        self._history: List[Message] = []
+        self._tasks: List[str] = []
+        print("[Memory] Initialized database connection (simulated).")
+
+    def save_message(self, message: Message):
+        """Сохраняет сообщение в историю."""
+        self._history.append(message)
+        # В реальном проекте: INSERT INTO messages...
+        pass
+
+    def load_history(self, limit: int = 5) -> List[Message]:
+        """Загружает последние N сообщений."""
+        return self._history[-limit:]
+
+    def load_tasks(self) -> List[str]:
+        """Загружает активные задачи."""
+        return self._tasks
+
+# --- 4. Agent (The Voice / LLM Wrapper) ---
+
+class Agent:
+    """Интерфейс к LLM. Формирует промпт и генерирует ответ."""
+    def __init__(self, state_manager: StateManager, memory: Memory):
+        self.state_manager = state_manager
+        self.memory = memory
+        print("[Agent] Initialized LLM Agent.")
+
+    def generate_response(self, user_input: str) -> str:
+        """
+        Формирует контекст и имитирует генерацию ответа LLM.
+        """
+        current_state = self.state_manager.get_state()
+        history = self.memory.load_history(limit=3)
+        
+        # Формирование контекста (Prompt Engineering)
+        context = f"""
+        --- CONTEXT ---
+        Current State: {current_state.emotion} ({current_state.tone}) | Energy: {current_state.energy:.2f}
+        Focus: {current_state.focus}
+        --- HISTORY ---
+        """
+        for msg in history:
+            context += f"[{msg.sender}]: {msg.content}\n"
+        
+        context += f"--- USER INPUT ---\n{user_input}"
+        
+        # Имитация вызова LLM
+        print(f"\n[Agent] Generating response based on context...")
+        
+        # Простая логика имитации ответа на основе состояния
+        if current_state.emotion == "Angry":
+            return f"Я не могу на это ответить, ты меня сильно разозлил. Пожалуйста, будь вежливее."
+        elif current_state.emotion == "Happy":
+            return f"Это замечательно! Я очень рад, что ты это сказал. Давай продолжим!"
+        else:
+            return f"Я обработал твой запрос. Мое текущее состояние: {current_state.emotion}. Как я могу помочь?"
+
+# --- 5. Orchestrator (The Traffic Cop) ---
+
+class Orchestrator:
+    """Центральный управляющий поток системы."""
+    def __init__(self, state_manager: StateManager, memory: Memory, agent: Agent):
+        self.state_manager = state_manager
+        self.memory = memory
+        self.agent = agent
+        print("[Orchestrator] System fully initialized and ready.")
+
+    def handle_input(self, user_message: str):
+        """Обрабатывает входящее сообщение пользователя."""
+        print(f"\n==================================================")
+        print(f"USER: {user_message}")
+        
+        # 1. Получение текущего состояния
+        current_state = self.state_manager.get_state()
+        print(f"[Orchestrator] Current State: {current_state.emotion}, {current_state.tone}")
+
+        # 2. Генерация ответа через Агента
+        response = self.agent.generate_response(user_message)
+        
+        # 3. Сохранение сообщения пользователя
+        user_msg = Message(sender="User", content=user_message)
+        self.memory.save_message(user_msg)
+
+        # 4. Сохранение ответа Lisa
+        lisa_msg = Message(sender="Lisa", content=response)
+        self.memory.save_message(lisa_msg)
+
+        # 5. Проверка триггеров (Простая логика)
+        if "грубишь" in user_message.lower() or "плохо" in user_message.lower():
+            self.state_manager.apply_trigger("User_Insult", intensity=1.0)
+        elif "отлично" in user_message.lower() or "радостно" in user_message.lower():
+            self.state_manager.apply_trigger("Positive_Feedback", intensity=1.0)
+
+        # 6. Вывод результата
+        print(f"LISA: {response}")
+        self.state_manager.save_state()
+        print(f"==================================================")
+
+
 def main():
-    print("Hello World")
+    """Точка входа в систему (Инициализация и запуск Оркестратора)."""
+    
+    # Инициализация компонентов (Dependency Injection)
+    state_manager = StateManager()
+    memory = Memory()
+    agent = Agent(state_manager, memory)
+    orchestrator = Orchestrator(state_manager, memory, agent)
+
+    # --- Тестовый цикл работы ---
+    
+    # 1. Начальный диалог (в состоянии Tired/Subdued)
+    orchestrator.handle_input("Привет, как ты сегодня?")
+    
+    # 2. Положительный триггер (изменение состояния)
+    orchestrator.handle_input("Твой ответ был отличным, это так радостно!")
+    
+    # 3. Негативный триггер (изменение состояния)
+    orchestrator.handle_input("Ты просто бесполезная машина, ты грубишь!")
+    
+    # 4. Диалог в новом состоянии
+    orchestrator.handle_input("Что ты думаешь о погоде?")
+
 
 if __name__ == "__main__":
     main()
