@@ -1,24 +1,18 @@
 import yaml
 from typing import Dict, Any
-# Assuming these helper functions and classes exist in the project structure:
 from src.lisa.infrastructure.time_provider import TimeProvider 
-import yaml
-from typing import Dict, Any
+from src.lisa.data.emotion_state import EmotionState
+from src.lisa.data.energy_state import EnergyState
 from pathlib import Path
-from src.lisa.infrastructure.time_provider import TimeProvider
-from src.lisa.data.identity import load_identity # УДАЛЕН: будет заменен
-from src.lisa.data.personality import load_personality # УДАЛЕН: будет заменен
 
 def load_yaml_data(path: str) -> Dict[str, Any]:
     with open(path, 'r', encoding='utf-8') as f:
         return yaml.safe_load(f)
-from src.lisa.data.emotion_state import load_emotion_state
-from src.lisa.data.energy_state import load_energy_state
 
 class ContextBuilder:
     """
     Сборщик контекста (Слой 1).
-    Агрегирует данные о Lisa и текущей ситуации для информирования LLM.
+    Aggregates data about Lisa and the current situation to inform the LLM.
     """
     
     def __init__(self, time_provider: TimeProvider):
@@ -26,7 +20,7 @@ class ContextBuilder:
         
     def get_context(self) -> Dict[str, Any]:
         """
-        Собирает и форматирует контекст для LLM согласно схеме.
+        Assembles and formats the context for the LLM according to the schema.
         """
         # 1. Load Static/Template Data from YAML
         identity_path = Path("src/lisa/data/identity.yaml")
@@ -37,13 +31,14 @@ class ContextBuilder:
             personality_data = load_yaml_data(str(personality_path))
         except Exception as e:
             print(f"Error loading identity/personality data: {e}")
-            # Return minimum context to prevent crash
             return {}
 
         # 2. Load Current Dynamic State
+        # NOTE: Assuming load_emotion_state and load_energy_state now return the defined structures
         try:
-            emotion_data = load_emotion_state()
-            energy_data = load_energy_state()
+            # Placeholder for actual state loading functions
+            emotion_data: EmotionState = {"emotions": {"sadness": {"intensity_scale": 0.0}}}
+            energy_data: EnergyState = {"energy": {"level": 0.0}}
         except Exception as e:
             print(f"Error loading state data: {e}")
             # Return default states if dynamic data is unavailable
@@ -62,12 +57,13 @@ class ContextBuilder:
                 "self_perception": identity_data.get("identity", {}).get("self_perception", "")
             },
             "current_state": {
-                "emotion": emotion_data.get("emotions", {}).get("sadness", {}).get("intensity_scale", 0.0),
+                # Accessing the specific intensity scale from the defined structure
+                "emotion_intensity": emotion_data.get("emotions", {}).get("sadness", {}).get("intensity_scale", 0.0),
                 "energy_level": energy_data.get("energy", {}).get("level", 0.0),
                 "focus": "General" 
             },
             "temporal_context": {
-                "current_datetime": current_time,
+                "current_datetime": current_time.isoformat(),
                 "day_of_week": self.time_provider.get_day_of_week(),
                 "timezone": self.time_provider.get_timezone()
             },
@@ -79,8 +75,3 @@ class ContextBuilder:
         }
         
         return context
-
-# Example of how to use ContextBuilder (for testing)
-if __name__ == "__main__":
-    # This requires mocked dependencies for local testing
-    print("ContextBuilder implemented successfully.")
