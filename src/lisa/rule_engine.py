@@ -1,15 +1,12 @@
-from typing import Callable, List, Dict, Any
-from .models import Message, StateManager # ИСПРАВЛЕН: Импорт из нового модуля
-
-# Определяем тип для функции-условия и функции-эффекта
-Condition = Callable[[Message], bool]
-Effect = Callable[[], None]
+from typing import List, Dict, Any
+from .models import Message, StateManager
+from .rules import RULES # Импортируем правила из нового файла
 
 class Rule:
     """
     Описывает одно правило: условие (trigger) и эффект (action).
     """
-    def __init__(self, name: str, condition: Condition, effect: Effect):
+    def __init__(self, name: str, condition: Callable[[Message], bool], effect: Callable[[StateManager], None]):
         self.name = name
         self.condition = condition
         self.effect = effect
@@ -29,37 +26,16 @@ class RuleEngine:
 
     def _initialize_rules(self) -> List[Rule]:
         """
-        Инициализирует и возвращает список всех правил.
-        Здесь мы определяем логику, которая ранее была в Orchestrator.
+        Инициализирует и возвращает список всех правил, 
+        загружая их из конфигурации.
         """
         rules: List[Rule] = []
-
-        # Правило 1: Пользователь грубит
-        def condition_insult(message: Message) -> bool:
-            return "грубишь" in message.content.lower() or "плохо" in message.content.lower()
-
-        def effect_insult():
-            self.state_manager.apply_trigger("User_Insult", intensity=1.0)
-
-        rules.append(Rule(
-            name="User_Insult_Rule",
-            condition=condition_insult,
-            effect=effect_insult
-        ))
-
-        # Правило 2: Пользователь дает положительный отзыв
-        def condition_positive(message: Message) -> bool:
-            return "отлично" in message.content.lower() or "радостно" in message.content.lower()
-
-        def effect_positive():
-            self.state_manager.apply_trigger("Positive_Feedback", intensity=1.0)
-
-        rules.append(Rule(
-            name="Positive_Feedback_Rule",
-            condition=condition_positive,
-            effect=effect_positive
-        ))
-
+        for rule_config in RULES:
+            rules.append(Rule(
+                name=rule_config["name"],
+                condition=rule_config["condition"],
+                effect=rule_config["effect"]
+            ))
         return rules
 
     def process_message(self, message: Message):
@@ -71,4 +47,5 @@ class RuleEngine:
         for rule in self.rules:
             if rule.check(message):
                 print(f"[RuleEngine] Rule triggered: {rule.name}")
-                rule.effect()
+                # Передаем StateManager в эффект, чтобы он мог изменить состояние
+                rule.effect(self.state_manager)
