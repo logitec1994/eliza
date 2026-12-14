@@ -191,21 +191,24 @@ class Orchestrator:
             print(f"==================================================")
             return
 
-        # 3. Генерация ответа через Агента (только если Lisa активна)
-        response = self.agent.generate_response(user_message)
-        
-        # 4. Сохранение сообщения пользователя
+        # 3. Создание сообщения пользователя (до обработки правил)
         user_msg = Message(sender="User", content=user_message)
+
+        # 4. Обработка правил (ДЕЛИГИРОВАНИЕ RuleEngine)
+        # Правила модифицируют user_msg в памяти, включая его статус
+        self.rule_engine.process_message(user_msg, self.memory) 
+
+        # 5. Сохранение сообщения пользователя (теперь с присвоенным статусом)
         self.memory.save_message(user_msg)
 
-        # 5. Сохранение ответа Lisa
+        # 6. Генерация ответа через Агента (только если Lisa активна)
+        response = self.agent.generate_response(user_message)
+        
+        # 7. Сохранение ответа Lisa
         lisa_msg = Message(sender="Lisa", content=response)
         self.memory.save_message(lisa_msg)
 
-        # 6. Обработка правил (ДЕЛИГИРОВАНИЕ RuleEngine)
-        self.rule_engine.process_message(user_msg, self.memory) # ИСПРАВЛЕНО: Передаем Memory
-
-        # 7. Вывод результата
+        # 8. Вывод результата
         print(f"LISA: {response}")
         self.state_manager.save_state()
         print(f"==================================================")
