@@ -83,12 +83,14 @@ class Message:
     sender: str
     content: str
     timestamp: float = field(default_factory=time.time)
+    status: str = "standard" # НОВОЕ: Статус сообщения (standard, urgent, can_wait, summarize)
 
     def to_dict(self):
         return {
             "sender": self.sender,
             "content": self.content,
-            "timestamp": self.timestamp
+            "timestamp": self.timestamp,
+            "status": self.status
         }
 
     @classmethod
@@ -96,7 +98,8 @@ class Message:
         return cls(
             sender=data["sender"],
             content=data["content"],
-            timestamp=data.get("timestamp", time.time())
+            timestamp=data.get("timestamp", time.time()),
+            status=data.get("status", "standard")
         )
 
 class StateManager:
@@ -188,3 +191,49 @@ class StateManager:
             print("[State] Rule Applied: Lisa is now Resting/Sleeping.")
         else:
             print(f"[State] Rule Engine: No specific rule found for {trigger_type}.")
+
+class Memory:
+    """Управляет историей и задачами (имитация SQLite)."""
+    def __init__(self):
+        self._history: List[Message] = []
+        self._tasks: List[str] = []
+        self._last_user_message_timestamp: float = 0.0 # НОВОЕ: Отслеживание времени
+        print("[Memory] Initialized database connection (simulated).")
+        self.load_history()
+        self.load_tasks()
+
+    def save_message(self, message: Message):
+        """Сохраняет сообщение в историю."""
+        self._history.append(message)
+        self.save_history()
+        
+        # НОВОЕ: Обновление времени последнего сообщения пользователя
+        if message.sender == "User":
+            self._last_user_message_timestamp = message.timestamp
+
+    def load_history(self, limit: int = 5) -> List[Message]:
+        """Загружает последние N сообщений."""
+        return self._history[-limit:]
+
+    def load_tasks(self) -> List[str]:
+        """Загружает активные задачи."""
+        return self._tasks
+
+    def save_tasks(self):
+        """Сохраняет активные задачи."""
+        try:
+            with open(TASKS_FILE, 'w', encoding='utf-8') as f:
+                json.dump(self._tasks, f, indent=4)
+            print(f"[Memory] Tasks saved successfully to {TASKS_FILE}.")
+        except Exception as e:
+            print(f"[Memory] Error saving tasks: {e}")
+
+    def save_history(self):
+        """Сохраняет историю в файл."""
+        try:
+            history_dicts = [msg.to_dict() for msg in self._history]
+            with open(HISTORY_FILE, 'w', encoding='utf-8') as f:
+                json.dump(history_dicts, f, indent=4)
+            print(f"[Memory] History saved successfully to {HISTORY_FILE}.")
+        except Exception as e:
+            print(f"[Memory] Error saving history: {e}")
