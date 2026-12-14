@@ -165,6 +165,28 @@ class Orchestrator:
         self.state_manager.save_state()
         print(f"==================================================")
 
+    def check_proactivity(self):
+        """
+        Проверяет, есть ли у Lisa внутренний повод для сообщения.
+        """
+        proactive_message = self.scheduler.check_for_proactivity()
+        
+        if proactive_message:
+            print(f"\n[Orchestrator] --- PROACTIVE TRIGGER DETECTED ---")
+            # Обрабатываем проактивное сообщение как обычный диалог
+            proactive_msg = Message(sender="System", content=proactive_message)
+            self.memory.save_message(proactive_msg)
+            
+            # Генерируем ответ от Lisa на это внутреннее событие
+            response = self.agent.generate_response(proactive_message)
+            
+            # Сохраняем и выводим
+            lisa_msg = Message(sender="Lisa", content=response)
+            self.memory.save_message(lisa_msg)
+            print(f"LISA (Proactive): {response}")
+            self.state_manager.save_state()
+            print(f"==================================================")
+
 
 def main():
     """Точка входа в систему (Инициализация и запуск Оркестратора)."""
@@ -200,6 +222,9 @@ def main():
     # Имитация периодической проверки планировщика
     print("\n--- Running periodic scheduler check (simulated) ---")
     scheduler.run_periodic_check()
+    
+    # 5. Проверка проактивности после всех действий
+    orchestrator.check_proactivity()
 
 
 if __name__ == "__main__":

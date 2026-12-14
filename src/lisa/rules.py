@@ -3,7 +3,7 @@ from .models import Message, StateManager
 
 # Определяем типы для удобства
 Condition = Callable[[Message], bool]
-Effect = Callable[[], None]
+Effect = Callable[[StateManager], None]
 
 def condition_insult(message: Message) -> bool:
     """Проверяет, содержит ли сообщение оскорбления."""

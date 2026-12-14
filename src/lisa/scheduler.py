@@ -10,7 +10,6 @@ class Scheduler:
     def __init__(self, state_manager):
         self.state_manager = state_manager
         # Словарь для хранения временных профилей: {start_hour: (end_hour, profile_name)}
-        # В реальной системе это загружалось бы из конфигурации.
         self.time_profiles: Dict[int, tuple[int, str]] = {
             0: (6, "DeepNight"),
             6: (10, "EarlyMorning"),
@@ -45,10 +44,26 @@ class Scheduler:
             print(f"\n[Scheduler] --- PROFILE CHANGE DETECTED: {self.current_profile_name} -> {new_profile_name} ---")
             self.current_profile_name = new_profile_name
             
-            # Здесь должна быть сложная логика, которая берет базовые статы 
-            # из BEHAVIORAL_PROFILES.md и применяет их как "эффект"
+            # Применяем базовые статы профиля
             self.state_manager.apply_profile_baseline(new_profile_name)
             
+    def check_for_proactivity(self) -> str | None:
+        """
+        Проверяет, должен ли Lisa инициировать диалог на основе ее состояния.
+        Возвращает сообщение, если нужно, иначе None.
+        """
+        state = self.state_manager.get_state()
+        
+        # Правило 1: Низкая энергия
+        if state.energy < 0.3:
+            return "Мне кажется, я немного вымоталась. Может, сделаем перерыв?"
+        
+        # Правило 2: Переход в новый профиль (если это не DeepNight)
+        if self.current_profile_name != "DeepNight":
+            return f"Привет! Я в профиле '{self.current_profile_name}' и готова к общению."
+            
+        return None
+
     def run_periodic_check(self):
         """Метод, который вызывается в цикле (имитация)."""
         self.check_and_apply_profile()
