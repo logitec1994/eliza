@@ -6,7 +6,7 @@ class Rule:
     """
     Описывает одно правило: условие (trigger) и эффект (action).
     """
-    def __init__(self, name: str, condition: Callable[[Message, Any], bool], effect: Callable[[StateManager], None]):
+    def __init__(self, name: str, condition: Callable[[Message, Any], bool], effect: Callable[[StateManager, Message], None]):
         self.name = name
         self.condition = condition
         self.effect = effect
@@ -15,9 +15,9 @@ class RuleEngine:
     """
     Центральный движок, который хранит и выполняет правила.
     """
-    def __init__(self, state_manager: StateManager, memory: Any): # ИСПРАВЛЕНО: Добавлен Memory
+    def __init__(self, state_manager: StateManager, memory: Any):
         self.state_manager = state_manager
-        self.memory = memory # ИСПРАВЛЕНО: Сохраняем ссылку на Memory
+        self.memory = memory
         self.rules: List[Rule] = self._initialize_rules()
         print("[RuleEngine] Initialized with defined rules.")
 
@@ -35,15 +35,14 @@ class RuleEngine:
             ))
         return rules
 
-    def process_message(self, message: Message, memory: Any): # ИСПРАВЛЕНО: Добавлен Memory
+    def process_message(self, message: Message, memory: Any):
         """
         Прогоняет сообщение через все правила и выполняет сработавшие эффекты.
         """
         print(f"[RuleEngine] Checking {len(self.rules)} rules for message from {message.sender}...")
         
         for rule in self.rules:
-            # ИСПРАВЛЕНО: Передаем Memory в условие
             if rule.condition(message, memory):
                 print(f"[RuleEngine] Rule triggered: {rule.name}")
-                # Передаем StateManager в эффект, чтобы он мог изменить состояние
-                rule.effect(self.state_manager)
+                # Передаем StateManager и Message в эффект, чтобы он мог изменить состояние/статус
+                rule.effect(self.state_manager, message)
