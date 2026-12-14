@@ -1,4 +1,4 @@
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Callable # Добавлен Callable
 from .models import Message, StateManager
 from .rules import RULES # Импортируем правила из нового файла
 
@@ -10,10 +10,6 @@ class Rule:
         self.name = name
         self.condition = condition
         self.effect = effect
-
-    def check(self, message: Message) -> bool:
-        """Проверяет, соответствует ли сообщение условию правила."""
-        return self.condition(message)
 
 class RuleEngine:
     """
