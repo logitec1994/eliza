@@ -2,8 +2,8 @@ from dataclasses import dataclass, field
 from typing import Dict, List, Any
 import time
 import requests # Добавлена библиотека для HTTP-запросов
-from src.lisa.scheduler import Scheduler # ИСПРАВЛЕН: Абсолютный импорт
-from src.lisa.rule_engine import RuleEngine # ИСПРАВЛЕН: Абсолютный импорт
+from .scheduler import Scheduler # ИСПРАВЛЕН: Относительный импорт
+from .rule_engine import RuleEngine # ИСПРАВЛЕН: Относительный импорт
 
 # --- 1. Data Models (Based on BEHAVIORAL_PROFILES.md and ts.txt) ---
 

@@ -1,5 +1,5 @@
 from typing import Callable, List, Dict, Any
-from src.lisa.main import Message, StateManager
+from .main import Message, StateManager # ИСПРАВЛЕН: Относительный импорт
 
 # Определяем тип для функции-условия и функции-эффекта
 Condition = Callable[[Message], bool]
