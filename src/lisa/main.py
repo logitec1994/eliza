@@ -4,7 +4,7 @@ import time
 import requests # Добавлена библиотека для HTTP-запросов
 from .scheduler import Scheduler # Относительный импорт
 from .rule_engine import RuleEngine # Относительный импорт
-from .models import Message, StateManager # ИСПРАВЛЕН: Импорт из нового модуля
+from .models import Message, StateManager, EMOTION_DICTIONARY, PROFILE_CONFIG # ИСПРАВЛЕНО: Импорт справочников
 
 # --- 1. Data Models (Based on BEHAVIORAL_PROFILES.md and ts.txt) ---
 
@@ -47,6 +47,31 @@ class Agent:
         self.base_url = base_url
         print(f"[Agent] Initialized LLM Agent. Base URL: {self.base_url}")
 
+    def _generate_detailed_state_description(self) -> str:
+        """
+        Генерирует подробное описание состояния Lisa, используя справочники.
+        """
+        current_state = self.state_manager.get_state()
+        
+        # 1. Получаем описание эмоции
+        emotion_data = EMOTION_DICTIONARY.get(current_state.emotion, {})
+        emotion_desc = f"{current_state.emotion} ({emotion_data.get('style', 'Нет описания')})"
+        
+        # 2. Получаем описание профиля (если он активен)
+        # В реальной системе мы бы знали текущий профиль, но для простоты используем текущее состояние
+        profile_desc = f"Текущий профиль: {current_state.focus} ({current_state.focus_modifier})"
+        
+        # 3. Формируем итоговый текст
+        description = (
+            f"Текущее состояние Lisa:\n"
+            f"  - Эмоция: {emotion_desc}\n"
+            f"  - Тон: {current_state.tone}\n"
+            f"  - Энергия: {current_state.energy:.2f} (от 0.0 до 1.0)\n"
+            f"  - Фокус: {current_state.focus} ({current_state.focus_modifier})\n"
+            f"  - Общее описание: {profile_desc}"
+        )
+        return description
+
     def generate_response(self, user_input: str) -> str:
         """
         Формирует контекст и вызывает локальную LLM.
@@ -55,16 +80,16 @@ class Agent:
         history = self.memory.load_history(limit=3)
         
         # Формирование контекста (Prompt Engineering)
+        detailed_state = self._generate_detailed_state_description()
+        
         # Мы используем системный промпт, чтобы модель понимала свою роль
         system_prompt = f"""
         Ты — Lisa, продвинутый ИИ-ассистент. Твоя цель — вести диалог, 
         сохраняя внутреннее состояние. Твои текущие параметры:
-        - Эмоция: {current_state.emotion}
-        - Тон: {current_state.tone}
-        - Энергия: {current_state.energy:.2f}
-        - Фокус: {current_state.focus}
+        {detailed_state}
         
         Основываясь на этих параметрах и истории, ответь на запрос пользователя.
+        Твой ответ должен отражать текущую эмоцию и тон.
         """
         
         context = f"{system_prompt}\n\n--- HISTORY ---\n"
