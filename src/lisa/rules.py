@@ -1,4 +1,4 @@
-from typing import Callable, List, Dict, Any
+from typing import List, Dict, Any, Callable
 from .models import Message, StateManager
 import time # Импорт time для проверки времени
 
@@ -54,7 +54,7 @@ def effect_classify_message(state_manager: StateManager, message: Message):
     if "беда" in message.content.lower():
         message.status = "urgent"
     elif "погода" in message.content.lower():
-        message.status = "can_wait" # ИСПРАВЛЕНО: Убеждаемся, что статус устанавливается
+        message.status = "can_wait"
     elif "как дела" in message.content.lower():
         message.status = "standard"
     else:
