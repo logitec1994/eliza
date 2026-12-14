@@ -1,7 +1,7 @@
 from dataclasses import dataclass, field
 from typing import Dict, List, Any
 import time
-from src.lisa.scheduler import Scheduler # Импортируем новый модуль
+from .scheduler import Scheduler # ИСПРАВЛЕН: Относительный импорт
 
 # --- 1. Data Models (Based on BEHAVIORAL_PROFILES.md and ts.txt) ---
 
