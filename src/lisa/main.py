@@ -5,7 +5,7 @@ import requests # Добавлена библиотека для HTTP-запро
 import json # ИСПРАВЛЕНО: Импорт json
 from .scheduler import Scheduler # Относительный импорт
 from .rule_engine import RuleEngine # Относительный импорт
-from .models import Message, StateManager, EMOTION_DICTIONARY, PROFILE_CONFIG, TASKS_FILE # ИСПРАВЛЕНО: Импорт TASKS_FILE
+from .models import Message, StateManager, EMOTION_DICTIONARY, PROFILE_CONFIG, TASKS_FILE, HISTORY_FILE # ИСПРАВЛЕНО: Импорт HISTORY_FILE
 
 # --- 1. Data Models (Based on BEHAVIORAL_PROFILES.md and ts.txt) ---
 
