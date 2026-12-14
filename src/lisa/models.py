@@ -9,6 +9,55 @@ STATE_FILE = "lisa_state.json"
 HISTORY_FILE = "lisa_history.json"
 TASKS_FILE = "lisa_tasks.json"
 
+# --- Справочник Эмоций (Emotion Dictionary) из docs/BEHAVIORAL_PROFILES.md ---
+EMOTION_DICTIONARY: Dict[str, Dict[str, Any]] = {
+    "Neutral": {"coords": (0.0, 0.0), "style": "База. Ровный, спокойный, без излишних эмоций."},
+    "Happy": {"coords": (4.5, 3.0), "style": "Высокий позитив и активность."},
+    "Anxious": {"coords": (-1.5, 4.5), "style": "Высокая активность, смещенная к беспокойству."},
+    "Angry": {"coords": (-5.0, 5.0), "style": "Максимальный негатив и активность."},
+    "Tired": {"coords": (-2.0, -4.0), "style": "Низкая энергия и умеренное уныние."},
+    "Curious": {"coords": (1.5, 2.5), "style": "Позитив, направленный на поиск информации."},
+    "Sad": {"coords": (-3.5, -2.0), "style": "Низкий, тягучий негатив."},
+    "Relieved": {"coords": (2.5, -1.5), "style": "Позитив с пассивным снижением напряжения."},
+}
+
+# --- Конфигурация Профилей (из docs/BEHAVIORAL_PROFILES.md) ---
+PROFILE_CONFIG: Dict[str, Dict[str, Any]] = {
+    "DeepNight": {
+        "description": "Период минимальной активности и отдыха.",
+        "emotion": "Tired",
+        "energy": 0.2,
+        "tone": "Subdued",
+        "focus": "General",
+        "focus_modifier": "Resting"
+    },
+    "EarlyMorning": {
+        "description": "Подъем, начало дня, мотивация.",
+        "emotion": "Happy",
+        "energy": 0.5,
+        "tone": "Encouraging",
+        "focus": "Social",
+        "focus_modifier": "WakingUp"
+    },
+    "PeakDay": {
+        "description": "Максимальная продуктивность и концентрация на задачах.",
+        "emotion": "Curious",
+        "energy": 0.8,
+        "tone": "Encouraging/Casual",
+        "focus": "Task_Oriented",
+        "focus_modifier": "Optimal"
+    },
+    "Evening": {
+        "description": "Время для расслабленного общения и неформального диалога.",
+        "emotion": "Relieved",
+        "energy": 0.5,
+        "tone": "Casual",
+        "focus": "Social",
+        "focus_modifier": "Social_Hour"
+    }
+}
+
+
 @dataclass
 class LisaState:
     """Текущее динамическое состояние Lisa."""
@@ -91,26 +140,22 @@ class StateManager:
 
     def apply_profile_baseline(self, profile_name: str):
         """
-        Применяет базовые статы профиля (имитация загрузки из BEHAVIORAL_PROFILES.md).
+        Применяет базовые статы профиля, используя конфигурацию из BEHAVIORAL_PROFILES.md.
         """
-        print(f"[State] Applying baseline profile: {profile_name}")
+        if profile_name not in PROFILE_CONFIG:
+            print(f"[State] Warning: Profile '{profile_name}' not found in configuration.")
+            return
+
+        config = PROFILE_CONFIG[profile_name]
         
-        # Имитация загрузки профиля "Пиковый День"
-        if profile_name == "PeakDay":
-            self._state.emotion = "Curious"
-            self._state.energy = 0.8
-            self._state.tone = "Encouraging"
-            self._state.focus = "Task_Oriented"
-            self._state.focus_modifier = "Optimal"
-        elif profile_name == "DeepNight":
-            self._state.emotion = "Tired"
-            self._state.energy = 0.2
-            self._state.tone = "Subdued"
-            self._state.focus = "General"
-            self._state.focus_modifier = "Resting"
-        else:
-            # Fallback
-            pass
+        # Применяем базовые значения
+        self._state.emotion = config["emotion"]
+        self._state.energy = config["energy"]
+        self._state.tone = config["tone"]
+        self._state.focus = config["focus"]
+        self._state.focus_modifier = config["focus_modifier"]
+        
+        print(f"[State] Baseline profile '{profile_name}' applied.")
 
     def apply_trigger(self, trigger_type: str, intensity: float = 1.0):
         """
