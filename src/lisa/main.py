@@ -124,7 +124,7 @@ class Memory:
 
 class Agent:
     """Интерфейс к LLM. Формирует промпт и генерирует ответ."""
-    def __init__(self, state_manager: StateManager, memory: Memory, base_url: str = "http://127.0.0.1:8081/"):
+    def __init__(self, state_manager: StateManager, memory: Memory, base_url: str = "http://127.0.0.1:8081/v1/chat/completions"):
         self.state_manager = state_manager
         self.memory = memory
         self.base_url = base_url
@@ -158,15 +158,23 @@ class Agent:
         
         # Вызов локальной LLM
         try:
-            response = requests.post(
-                self.base_url,
-                json={"prompt": context, "stream": False} # Предполагаем, что API принимает prompt и возвращает ответ
-            )
+            # ВАЖНО: Для llama.cpp API, который имитирует OpenAI, 
+            # часто требуется формат JSON с 'messages' вместо 'prompt'.
+            # Мы адаптируем запрос под стандартный формат Chat Completion.
+            payload = {
+                "model": "llama", # Имя модели, которое вы используете
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": context.split("--- USER INPUT ---\n")[1].strip()}
+                ],
+                "temperature": 0.7
+            }
+            
+            response = requests.post(self.base_url, json=payload)
             response.raise_for_status() # Проверка на ошибки HTTP
             
-            # Предполагаем, что ответ LLM находится в поле 'choices' или 'text'
-            # Это может потребовать настройки в зависимости от вашего API
-            llm_response = response.json().get("choices", [{}])[0].get("text", "Извините, я не смог получить ответ от модели.")
+            # Парсинг ответа в формате OpenAI Chat Completion
+            llm_response = response.json().get("choices", [{}])[0].get("message", {}).get("content", "Извините, я не смог получить ответ от модели.")
             return llm_response
             
         except requests.exceptions.ConnectionError:
@@ -225,7 +233,7 @@ def main():
     state_manager = StateManager()
     memory = Memory()
     # Передаем base_url в Agent
-    agent = Agent(state_manager, memory, base_url="http://127.0.0.1:8081/")
+    agent = Agent(state_manager, memory, base_url="http://127.0.0.1:8081/v1/chat/completions")
     
     # Инициализация планировщика
     scheduler = Scheduler(state_manager)
