@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 from typing import Dict, List, Any
 import time
+from src.lisa.scheduler import Scheduler # Импортируем новый модуль
 
 # --- 1. Data Models (Based on BEHAVIORAL_PROFILES.md and ts.txt) ---
 
@@ -32,7 +33,7 @@ class Message:
 # --- 2. State Manager (The Soul) ---
 
 class StateManager:
-    """Управляет текущим состоянием Lisa и применяет триггеры."""
+    """Управляет текущим состоянием Lisa и применяет триггеры/профили."""
     def __init__(self):
         # Инициализация базового состояния (Например, "Глубокая Ночь")
         self._state = LisaState(
@@ -48,24 +49,47 @@ class StateManager:
         """Возвращает текущее состояние."""
         return self._state
 
+    def apply_profile_baseline(self, profile_name: str):
+        """
+        Применяет базовые статы профиля (имитация загрузки из BEHAVIORAL_PROFILES.md).
+        """
+        print(f"[State] Applying baseline profile: {profile_name}")
+        
+        # Имитация загрузки профиля "Пиковый День"
+        if profile_name == "PeakDay":
+            self._state.emotion = "Curious"
+            self._state.energy = 0.8
+            self._state.tone = "Encouraging"
+            self._state.focus = "Task_Oriented"
+            self._state.focus_modifier = "Optimal"
+        elif profile_name == "DeepNight":
+            self._state.emotion = "Tired"
+            self._state.energy = 0.2
+            self._state.tone = "Subdued"
+            self._state.focus = "General"
+            self._state.focus_modifier = "Resting"
+        else:
+            # Fallback
+            pass
+
     def apply_trigger(self, trigger_type: str, intensity: float = 1.0):
         """
         Применяет триггер к состоянию. 
-        В MVP это имитация логики из BEHAVIORAL_PROFILES.md.
+        Это Движок Правил (Rule Engine) в минимальной форме.
         """
-        print(f"\n[State] --- TRIGGER DETECTED: {trigger_type} (Intensity: {intensity}) ---")
+        print(f"\n[State] --- RULE ENGINE: Processing {trigger_type} (Intensity: {intensity}) ---")
         
-        # Простая имитация логики:
+        # Логика правил:
         if trigger_type == "User_Insult":
             self._state.emotion = "Angry"
             self._state.tone = "Hostile"
-            print("[State] Lisa is now Angry.")
+            print("[State] Rule Applied: Lisa is now Angry.")
         elif trigger_type == "Positive_Feedback":
             self._state.emotion = "Happy"
             self._state.energy = min(1.0, self._state.energy + 0.1 * intensity)
-            print("[State] Lisa is now Happy and energized.")
+            print("[State] Rule Applied: Lisa is now Happy and energized.")
         else:
-            print(f"[State] Trigger {trigger_type} applied, but no specific change defined.")
+            print(f"[State] Rule Engine: No specific rule found for {trigger_type}.")
 
     def save_state(self):
         """Сохранение состояния в БД (имитация)."""
@@ -138,10 +162,11 @@ class Agent:
 
 class Orchestrator:
     """Центральный управляющий поток системы."""
-    def __init__(self, state_manager: StateManager, memory: Memory, agent: Agent):
+    def __init__(self, state_manager: StateManager, memory: Memory, agent: Agent, scheduler: Scheduler):
         self.state_manager = state_manager
         self.memory = memory
         self.agent = agent
+        self.scheduler = scheduler
         print("[Orchestrator] System fully initialized and ready.")
 
     def handle_input(self, user_message: str):
@@ -164,7 +189,7 @@ class Orchestrator:
         lisa_msg = Message(sender="Lisa", content=response)
         self.memory.save_message(lisa_msg)
 
-        # 5. Проверка триггеров (Простая логика)
+        # 5. Проверка триггеров (Теперь делегируем StateManager)
         if "грубишь" in user_message.lower() or "плохо" in user_message.lower():
             self.state_manager.apply_trigger("User_Insult", intensity=1.0)
         elif "отлично" in user_message.lower() or "радостно" in user_message.lower():
@@ -183,7 +208,12 @@ def main():
     state_manager = StateManager()
     memory = Memory()
     agent = Agent(state_manager, memory)
-    orchestrator = Orchestrator(state_manager, memory, agent)
+    
+    # Инициализация планировщика
+    scheduler = Scheduler(state_manager)
+    
+    # Инициализация Оркестратора
+    orchestrator = Orchestrator(state_manager, memory, agent, scheduler)
 
     # --- Тестовый цикл работы ---
     
@@ -198,6 +228,10 @@ def main():
     
     # 4. Диалог в новом состоянии
     orchestrator.handle_input("Что ты думаешь о погоде?")
+    
+    # Имитация периодической проверки планировщика
+    print("\n--- Running periodic scheduler check (simulated) ---")
+    scheduler.run_periodic_check()
 
 
 if __name__ == "__main__":
