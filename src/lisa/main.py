@@ -1,10 +1,10 @@
-from typing import List, Dict, Any, Callable
-from .models import Message, StateManager, EMOTION_DICTIONARY, PROFILE_CONFIG, TASKS_FILE, HISTORY_FILE
-import time
-import requests # Добавлена библиотека для HTTP-запросов
-import json # ИСПРАВЛЕНО: Импорт json
-from .scheduler import Scheduler # Относительный импорт
-from .rule_engine import RuleEngine # Относительный импорт
+import json  # ИСПРАВЛЕНО: Импорт json
+
+import requests  # Добавлена библиотека для HTTP-запросов
+
+from .models import EMOTION_DICTIONARY, HISTORY_FILE, TASKS_FILE, Message, StateManager
+from .rule_engine import RuleEngine  # Относительный импорт
+from .scheduler import Scheduler  # Относительный импорт
 
 # --- 1. Data Models (Based on BEHAVIORAL_PROFILES.md and ts.txt) ---
 
@@ -19,8 +19,8 @@ from .rule_engine import RuleEngine # Относительный импорт
 class Memory:
     """Управляет историей и задачами (имитация SQLite)."""
     def __init__(self):
-        self._history: List[Message] = []
-        self._tasks: List[str] = []
+        self._history: list[Message] = []
+        self._tasks: list[str] = []
         self._last_user_message_timestamp: float = 0.0 # НОВОЕ: Отслеживание времени
         print("[Memory] Initialized database connection (simulated).")
         self.load_history()
@@ -35,11 +35,11 @@ class Memory:
         if message.sender == "User":
             self._last_user_message_timestamp = message.timestamp
 
-    def load_history(self, limit: int = 5) -> List[Message]:
+    def load_history(self, limit: int = 5) -> list[Message]:
         """Загружает последние N сообщений."""
         return self._history[-limit:]
 
-    def load_tasks(self) -> List[str]:
+    def load_tasks(self) -> list[str]:
         """Загружает активные задачи."""
         return self._tasks
 
@@ -162,7 +162,7 @@ class Orchestrator:
 
     def handle_input(self, user_message: str):
         """Обрабатывает входящее сообщение пользователя."""
-        print(f"\n==================================================")
+        print("\n==================================================")
         print(f"USER: {user_message}")
         
         # 1. Получение текущего состояния
@@ -173,7 +173,7 @@ class Orchestrator:
         if current_state.focus_modifier in ["Resting", "Sleeping"]:
             # Если Lisa спит, мы возвращаем заглушку и не вызываем LLM
             placeholder_response = "Шшш... Я сплю. Поговорим, когда я проснусь."
-            print(f"[Orchestrator] Lisa is resting. Returning placeholder.")
+            print("[Orchestrator] Lisa is resting. Returning placeholder.")
             
             # Сохраняем сообщение пользователя, чтобы Lisa "увидела" его при пробуждении
             user_msg = Message(sender="User", content=user_message)
@@ -185,7 +185,7 @@ class Orchestrator:
             
             print(f"LISA: {placeholder_response}")
             self.state_manager.save_state()
-            print(f"==================================================")
+            print("==================================================")
             return
 
         # 3. Создание сообщения пользователя (до обработки правил)
@@ -238,7 +238,7 @@ class Orchestrator:
             print(f"LISA: {llm_response}")
             
         self.state_manager.save_state()
-        print(f"==================================================")
+        print("==================================================")
 
 def initialize_system():
     # Инициализация
