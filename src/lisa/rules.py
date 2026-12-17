@@ -30,7 +30,6 @@ def load_classification_rules() -> List[Dict[str, Any]]:
 # Глобальная переменная для хранения загруженных правил
 CLASSIFICATION_RULES = load_classification_rules()
 
-
 def condition_insult(message: Message, memory: Any) -> bool:
     """Проверяет, содержит ли сообщение оскорбления."""
     return "грубишь" in message.content.lower() or "плохо" in message.content.lower()
@@ -55,8 +54,12 @@ def condition_boredom(message: Message, memory: Any) -> bool:
     return time_since_last_user_message >= BOREDOM_THRESHOLD_SECONDS
 
 def effect_boredom(state_manager: StateManager, message: Message):
-    """Применяет эффект: Lisa становится скучающей."""
+    """
+    Применяет эффект: Lisa скучает и должна инициировать диалог.
+    Возвращаем специальный триггер для проактивного сообщения.
+    """
     state_manager.apply_trigger("Boredom_Trigger", intensity=1.0)
+    return "PROACTIVE_MESSAGE_BORED"
 
 def condition_classify_message(message: Message, memory: Any) -> bool:
     """
