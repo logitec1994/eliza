@@ -29,8 +29,8 @@ class Memory:
     def save_message(self, message: Message):
         """Сохраняет сообщение в историю."""
         self._history.append(message)
-        self.save_message()
-
+        self.save_history() # FIXED: Исправлен рекурсивный вызов
+        
         # НОВОЕ: Обновление времени последнего сообщения пользователя
         if message.sender == "User":
             self._last_user_message_timestamp = message.timestamp
@@ -83,7 +83,6 @@ class Agent:
         emotion_desc = f"{current_state.emotion} ({emotion_data.get('style', 'Нет описания')})"
         
         # 2. Получаем описание профиля (если он активен)
-        # В реальной системе мы бы знали текущий профиль, но для простоты используем текущее состояние
         profile_desc = f"Текущий профиль: {current_state.focus} ({current_state.focus_modifier})"
         
         # 3. Формируем итоговый текст
@@ -230,7 +229,8 @@ class Orchestrator:
             {self.state_manager.get_state().__dict__}
             Основываясь на этих параметрах и истории, ответь на запрос пользователя.
             Твой ответ должен отражать текущую эмоцию и тон.
-            """)
+            """
+            )
             
             # Сохраняем и выводим ответ LLM
             lisa_msg = Message(sender="Lisa", content=llm_response)
@@ -240,15 +240,11 @@ class Orchestrator:
         self.state_manager.save_state()
         print(f"==================================================")
 
-    def run_periodic_check(self):
-        """Выполняет периодическую проверку времени и событий."""
-        self.scheduler.run_periodic_check()
-
 def initialize_system():
     # Инициализация
     memory = Memory()
     state_manager = StateManager()
-    rule_engine = RuleEngine()
+    rule_engine = RuleEngine(state_manager, memory) # FIX: Передаются необходимые аргументы
     agent = Agent(state_manager, memory)
     scheduler = Scheduler(state_manager)
     
@@ -259,44 +255,24 @@ def initialize_system():
     print("Начните диалог, чтобы протестировать бота.")
     return orchestrator
 
+def main():
+    """Основная точка входа приложения Lisa Bot."""
+    try:
+        orchestrator = initialize_system()
+        
+        while True:
+            user_input = input("USER: ")
+            if user_input.lower() in ["выход", "exit", "quit"]:
+                break
+            
+            orchestrator.handle_input(user_input)
+            
+    except KeyboardInterrupt:
+        print("\n\n[SYSTEM] Остановлена по вашей команде (Ctrl+C). До свидания.")
+    except Exception as e:
+        print(f"\n[SYSTEM] Произошла неожиданная ошибка: {e}")
+    finally:
+        print("\n[SYSTEM] Завершение работы.")
+
 if __name__ == "__main__":
-    orchestrator = initialize_system()
-    
-    # Имитация основного цикла
-    print("\n--- СИМУЛЯЦИЯ ПОЛЬЗОВАТЕЛЬСКОГО ВВОДА ---")
-    
-    # Тест: Ввод от пользователя
-    # В реальном проекте, пользователь вводит сообщение, а Orchestrator это обрабатывает
-    orchestrator.handle_input("Привет! Как дела?")
-    
-    # --- СИМУЛЯЦИЯ ПЕРЕХОДА В РЕЖИМ СНУ ---
-    # Для теста мы искусственно меняем состояние на "Сон"
-    print("\n[SIMULATION] Установка состояния сна...")
-    state_manager.set_state(emotion="Tired", tone="Subdued", focus="Sleeping", focus_modifier="Sleeping", energy=0.1)
-    orchestrator.handle_input("Привет, как ты?")
-    
-    # --- СИМУЛЯЦИЯ ПРОХОЖДЕНИЯ ВРЕМЕНИ ---
-    print("\n[SIMULATION] Прошло 5 минут. Запуск периодической проверки...")
-    # В реальной жизни это делал бы фоновый поток, но мы вызываем вручную для теста
-    orchestrator.run_periodic_check() 
-    
-    # --- ТЕСТ: ПРОВЕРКА ПРОАКТИВНОСТИ (Scheduler должен его запустить) ---
-    # Проверка проактивности вручную для теста, чтобы увидеть, как Оркестратор его обработает
-    proactive_trigger = orchestrator.scheduler.check_for_proactivity()
-    
-    if proactive_trigger == "PROACTIVE_MESSAGE_BORED":
-        print("\n[SIMULATION] Обнаружен триггер скуки! Запуск генерации проактивного сообщения...")
-        # Мы передаем специальный промпт, чтобы модель поняла, что нужно быть инициатором
-        proactive_content = orchestrator.agent.generate_response(
-            user_input="Сгенерируй сообщение, чтобы поднять настроение Lisa, ведь она скучает. Твой ответ должен быть естественным и в её стиле.",
-            system_prompt="""
-            Ты — Lisa. Ты должна инициировать диалог. Твоя цель — создать приятный, 
-            но немного меланхоличный диалог, отражающий твое состояние.
-            """
-        )
-        lisa_msg = Message(sender="Lisa", content=proactive_content)
-        orchestrator.memory.save_message(lisa_msg)
-        print(f"\nLISA (Проактивно): {proactive_content}")
-        orchestrator.state_manager.save_state()
-    
-    print("\n--- СИМУЛЯЦИЯ ЗАВЕРШЕНА ---")
+    main()
