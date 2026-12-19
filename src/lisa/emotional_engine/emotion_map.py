@@ -11,6 +11,10 @@ class Vector2D:
         return NotImplemented
 
     def shift(self, other: 'Vector2D') -> None:
+        """
+        Mutably adds the components of another Vector2D to this vector.
+        This performs an immediate, absolute translation/addition.
+        """
         self.x += other.x
         self.y += other.y
 
@@ -23,8 +27,8 @@ class Vector2D:
 
     def move_to(self, target: 'Vector2D', step: float = 1.0) -> None:
         """
-        Moves the vector towards the target vector by a specified step size, 
-        without assigning the new coordinates directly.
+        Mutably moves the vector incrementally towards the target vector.
+        The 'step' defines how much of the remaining distance to cover in this movement.
         """
         dx = target.x - self.x
         dy = target.y - self.y
