@@ -10,8 +10,8 @@ class CoordinatePlane(Static):
         gx, gy = self.green_point
 
         for point in self.blue_points:
-            if gx == point["x"] and gy == point["y"]:
-                return point["description"]
+            if gx == point[0] and gy == point[1]:
+                return point[2]
 
         return "Зелёная точка пока не достигла ни одной синей."
     
