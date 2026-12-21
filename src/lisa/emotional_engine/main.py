@@ -11,7 +11,7 @@ class CoordinatePlane(Static):
 
         for point in self.blue_points:
             if gx == point[0] and gy == point[1]:
-                return point[2]
+                return f"Зелёная точка достигла синей точки ({gx}, {gy})!"
 
         return "Зелёная точка пока не достигла ни одной синей."
     
@@ -106,6 +106,12 @@ class CoordinatePlane(Static):
 
 
 class CoordinateMonitor(App):
+    BINDINGS = [
+        ("w", "action_w", "Вверх"),
+        ("s", "action_s", "Вниз"),
+        ("a", "action_a", "Влево"),
+        ("d", "action_d", "Вправо"),
+    ]
     CSS = """
     Screen {
         align: center middle;
@@ -155,15 +161,6 @@ class CoordinateMonitor(App):
         self._move_point_and_update(1, 0)
 
     def on_mount(self) -> None:
-        self.set_bindings(["w:action_w", "s:action_s", "a:action_a", "d:action_d"])
-        self.set_interval(0.1, self.update_legend)
 
-    def on_key_pressed(self, event: str) -> None:
-        plane = self.query_one(CoordinatePlane)
-        legend = self.query_one("#legend", Static)
-
-        legend.update(plane.check_collision())
-
-
-if __name__ == "__main__":
+    if __name__ == "__main__":
     CoordinateMonitor().run()
