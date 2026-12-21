@@ -133,29 +133,32 @@ class CoordinateMonitor(App):
             id="legend"
         )
 
+    def _move_point_and_update(self, dx: int, dy: int) -> None:
+        """Helper method to handle movement and UI refresh."""
+        plane = self.query_one(CoordinatePlane)
+        legend = self.query_one("#legend", Static)
+
+        plane.move_point(dx, dy)
+        plane.draw_plane()
+        legend.update(plane.check_collision())
+
+    def action_w(self) -> None:
+        self._move_point_and_update(0, 1)
+
+    def action_s(self) -> None:
+        self._move_point_and_update(0, -1)
+
+    def action_a(self) -> None:
+        self._move_point_and_update(-1, 0)
+
+    def action_d(self) -> None:
+        self._move_point_and_update(1, 0)
+
     def on_mount(self) -> None:
+        self.set_bindings(["w:action_w", "s:action_s", "a:action_a", "d:action_d"])
         self.set_interval(0.1, self.update_legend)
 
     def on_key_pressed(self, event: str) -> None:
-        plane = self.query_one(CoordinatePlane)
-        legend = self.query_one("#legend", Static)
-        
-        dx, dy = 0, 0
-        if event.lower() == 'w':
-            dy = 1
-        elif event.lower() == 's':
-            dy = -1
-        elif event.lower() == 'd':
-            dx = 1
-        elif event.lower() == 'a':
-            dx = -1
-        
-        if dx != 0 or dy != 0:
-            plane.move_point(dx, dy)
-            plane.draw_plane()
-            legend.update(plane.check_collision())
-
-    def update_legend(self) -> None:
         plane = self.query_one(CoordinatePlane)
         legend = self.query_one("#legend", Static)
 
