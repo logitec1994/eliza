@@ -161,6 +161,7 @@ class CoordinateMonitor(App):
         self._move_point_and_update(1, 0)
 
     def on_mount(self) -> None:
+        pass
 
-    if __name__ == "__main__":
+if __name__ == "__main__":
     CoordinateMonitor().run()
