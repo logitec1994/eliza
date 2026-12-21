@@ -34,6 +34,15 @@ class CoordinatePlane(Static):
 
         self.draw_plane()
 
+    def move_point(self, dx: int, dy: int) -> None:
+        gx, gy = self.green_point
+        new_gx = gx + dx
+        new_gy = gy + dy
+
+        # Check boundaries
+        if self.x_min <= new_gx <= self.x_max and self.y_min <= new_gy <= self.y_max:
+            self.green_point = (new_gx, new_gy)
+
     def draw_plane(self) -> None:
         width = self.x_max - self.x_min + 1
         height = self.y_max - self.y_min + 1
@@ -126,6 +135,25 @@ class CoordinateMonitor(App):
 
     def on_mount(self) -> None:
         self.set_interval(0.1, self.update_legend)
+
+    def on_key_pressed(self, event: str) -> None:
+        plane = self.query_one(CoordinatePlane)
+        legend = self.query_one("#legend", Static)
+        
+        dx, dy = 0, 0
+        if event.lower() == 'w':
+            dy = 1
+        elif event.lower() == 's':
+            dy = -1
+        elif event.lower() == 'd':
+            dx = 1
+        elif event.lower() == 'a':
+            dx = -1
+        
+        if dx != 0 or dy != 0:
+            plane.move_point(dx, dy)
+            plane.draw_plane()
+            legend.update(plane.check_collision())
 
     def update_legend(self) -> None:
         plane = self.query_one(CoordinatePlane)
