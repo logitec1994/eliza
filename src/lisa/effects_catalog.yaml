@@ -1,0 +1,10 @@
+effects:
+  praise:
+    modifiers:
+      irritation: -3
+      joy: 2
+    duration:
+      value: 300
+      unit: "seconds"
+    metadata:
+      description: ""
