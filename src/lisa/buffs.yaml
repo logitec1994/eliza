@@ -1,3 +1,4 @@
-praise:
-  irritation: -3
-  time: 300
+effects:
+  praise:
+    irritation: -3
+    time: 300
